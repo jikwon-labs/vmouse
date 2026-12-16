@@ -1,0 +1,3 @@
+<!doctype html><meta charset=utf8><title>input-page</title><style>body{margin:20px;font:16px sans-serif}input,textarea,#ce{display:block;width:300px;margin:8px 0;height:30px}#ce{border:1px solid}</style>
+<form id=f><input id=a aria-label=name><input id=p type=password aria-label=secret> <button>보내기</button></form><textarea id=b aria-label=memo></textarea><div id=ce contenteditable role=textbox aria-label=editor></div>
+<script>let k=0,n=0;const show=e=>{document.title='input-page|'+[a.value,b.value,ce.innerText,p.value.length,'in'+n,'key'+k,window.s||''].join('|')};addEventListener('input',e=>{n++;show()});addEventListener('keydown',e=>{k++;show()});f.onsubmit=e=>{e.preventDefault();window.s='submit';show()}</script>

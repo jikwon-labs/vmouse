@@ -3,7 +3,7 @@ import Cocoa
 setvbuf(stdout, nil, _IOLBF, 0)
 var human = 0, synth = 0, fronts: [String] = [], travel = 0.0
 var last = CGEvent(source: nil)!.location
-let mask: CGEventMask = [CGEventType.mouseMoved,.leftMouseDown,.leftMouseUp,.leftMouseDragged,.rightMouseDown,.rightMouseUp,.otherMouseDown,.otherMouseUp,.scrollWheel].reduce(0) { $0 | (1 << $1.rawValue) }
+let mask: CGEventMask = [CGEventType.mouseMoved,.leftMouseDown,.leftMouseUp,.leftMouseDragged,.rightMouseDown,.rightMouseUp,.otherMouseDown,.otherMouseUp,.scrollWheel,.keyDown,.keyUp].reduce(0) { $0 | (1 << $1.rawValue) }
 let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, _, e, _ in
     if e.getIntegerValueField(.eventSourceUnixProcessID) == 0 { human += 1 } else { synth += 1 }
     return Unmanaged.passUnretained(e) }, userInfo: nil)

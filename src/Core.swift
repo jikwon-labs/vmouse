@@ -148,6 +148,7 @@ final class VMouse {
         guard Sky.ready else { throw VMError("이 macOS 에서 필요한 시스템 함수를 찾지 못했습니다") }
         guard CGPreflightPostEventAccess() else { throw VMError("손쉬운 사용 권한이 필요합니다") }
         win = try window(id)
+        guard win.pid != getpid(), win.app != "vmouse" else { throw VMError("vmouse 자신의 창(허락 버튼)은 누를 수 없습니다") }
     }
     private func sleep(_ ms: Double) { usleep(useconds_t(ms * 1000)) }
     func check(_ p: CGPoint) throws {

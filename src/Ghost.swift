@@ -4,8 +4,8 @@ import Cocoa
 
 enum Mark { case move(CGPoint), down(Button), up, scroll(CGPoint, up: Bool) }
 
-private let blue = CGColor(srgbRed: 0x0a / 255, green: 0x5f / 255, blue: 0xe0 / 255, alpha: 1)
-private let white = CGColor(gray: 1, alpha: 1)
+let blue = CGColor(srgbRed: 0x0a / 255, green: 0x5f / 255, blue: 0xe0 / 255, alpha: 1)
+let white = CGColor(gray: 1, alpha: 1)
 private let size: CGFloat = 30          // 시안의 "보통"
 private let hot = CGPoint(x: 2, y: 2)   // 32칸 그림에서 실제로 눌리는 점
 
@@ -16,7 +16,7 @@ private func shape(_ path: CGPath, fill: CGColor? = nil, stroke: CGColor? = nil,
 }
 
 /// 글자를 외곽선으로 바꿔 위로 자라는 좌표를 아래로 자라는 좌표로 뒤집는다.
-private func outline(_ text: String, _ font: NSFont) -> CGPath {
+func outline(_ text: String, _ font: NSFont) -> CGPath {
     let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
     let out = CGMutablePath()
     for run in CTLineGetGlyphRuns(line) as! [CTRun] {
@@ -63,14 +63,22 @@ private final class Sheet {
     }
     func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
     func place(_ p: CGPoint) { let q = local(p); cursor.position = CGPoint(x: q.x - hot.x * size / 32, y: q.y - hot.y * size / 32) }
-    func label(_ t: String) {
-        let text = outline(t, .systemFont(ofSize: 13, weight: .semibold)), ink = text.boundingBoxOfPath
-        let box = CGRect(x: 22, y: 24, width: ceil(ink.width) + 14, height: 21)
-        var move = CGAffineTransform(translationX: box.midX - ink.midX, y: box.midY - ink.midY)
-        pill.path = CGPath(roundedRect: box, cornerWidth: 6.7, cornerHeight: 6.7, transform: nil)
-        pillEdge.path = CGPath(roundedRect: box.insetBy(dx: -0.9, dy: -0.9), cornerWidth: 7.6, cornerHeight: 7.6, transform: nil)
+    /// reserve 가 있으면 질문 말풍선(시안 B). 오른쪽 reserve 만큼은 버튼 자리로 비워 둔다. 화면 끝에 걸리면 말풍선을 옮긴다.
+    @discardableResult func label(_ t: String, reserve: CGFloat = 0) -> CGRect {
+        let text = outline(t, .systemFont(ofSize: 13, weight: .semibold)), ink = text.boundingBoxOfPath, ask = reserve > 0
+        var box = CGRect(x: 22, y: 24, width: ceil(ink.width) + (ask ? 18 + reserve : 14), height: ask ? 25 : 21)
+        if ask {
+            let c = cursor.position, area = root.bounds.size
+            box.origin.x = max(8 - c.x, min(22, area.width - 8 - box.width - c.x))
+            if c.y + box.maxY + 8 > area.height { box.origin.y = -box.height - 8 }
+        }
+        let r = ask ? box.height / 2 : 6.7
+        var move = CGAffineTransform(translationX: box.minX + (ask ? 10 : 7) - ink.minX + (ask ? 0 : (box.width - 14 - ink.width) / 2), y: box.midY - ink.midY)
+        pill.path = CGPath(roundedRect: box, cornerWidth: r, cornerHeight: r, transform: nil)
+        pillEdge.path = CGPath(roundedRect: box.insetBy(dx: -0.9, dy: -0.9), cornerWidth: r + 0.9, cornerHeight: r + 0.9, transform: nil)
         words.path = text.copy(using: &move)
         wheel.position = CGPoint(x: box.maxX + 4 + 10, y: box.midY)
+        return box.offsetBy(dx: cursor.position.x + origin.x, dy: cursor.position.y + origin.y)
     }
 }
 
@@ -96,7 +104,7 @@ final class Ghost {
         DispatchQueue.main.sync {
             turn += 1; hide?.cancel(); hide = nil; from = last; last = p
             CATransaction.begin(); CATransaction.setDisableActions(true)
-            dragging = false; sheets.forEach { $0.label("AI"); $0.wheel.isHidden = true; $0.chevron.removeAllAnimations(); $0.trail.path = nil; $0.trailEdge.path = nil; $0.place(from ?? p); $0.panel.orderFrontRegardless() }
+            dragging = false; sheets.forEach { $0.cursor.isHidden = false; $0.label("AI"); $0.wheel.isHidden = true; $0.chevron.removeAllAnimations(); $0.trail.path = nil; $0.trailEdge.path = nil; $0.place(from ?? p); $0.panel.orderFrontRegardless() }
             CATransaction.commit()
         }
         if let a = from, a != p, !calm {
@@ -109,6 +117,17 @@ final class Ghost {
             }
         }
         ui { self.sheets.forEach { $0.place(p); $0.label(label) }; self.dragging = label == "드래그"; self.points = [p] }
+    }
+    /// 질문 말풍선을 띄우고 그 화면 좌표를 돌려준다.
+    func question(_ title: String, at p: CGPoint, reserve: CGFloat) -> CGRect {
+        begin("AI", at: p)
+        return DispatchQueue.main.sync {
+            CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+            let i = sheets.firstIndex { CGRect(origin: $0.origin, size: $0.root.bounds.size).contains(p) } ?? 0
+            // 다른 모니터에는 말풍선을 띄우지 않는다. 화면 안으로 당기는 계산 때문에 거기에도 하나 더 나온다
+            for (n, s) in sheets.enumerated() where n != i { s.cursor.isHidden = true }
+            return sheets.indices.contains(i) ? sheets[i].label(title, reserve: reserve) : .zero
+        }
     }
     func mark(_ m: Mark) { ui { [self] in
         switch m {
@@ -135,7 +154,7 @@ final class Ghost {
     func end() { let mine = DispatchQueue.main.sync { turn }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
         guard mine == turn else { return }   // 그사이 새 동작이 시작됐으면 건드리지 않는다
         let h = DispatchWorkItem { [self] in sheets.forEach { $0.panel.orderOut(nil) }; last = nil }; hide = h
-        ui { [self] in dragging = false; points = []; for s in sheets { s.label("AI"); s.wheel.isHidden = true; s.chevron.removeAllAnimations(); s.trail.path = nil; s.trailEdge.path = nil } }
+        ui { [self] in dragging = false; points = []; for s in sheets { s.cursor.isHidden = false; s.label("AI"); s.wheel.isHidden = true; s.chevron.removeAllAnimations(); s.trail.path = nil; s.trailEdge.path = nil } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: h)
     } }
     private func press(_ s: Sheet, _ on: Bool) {

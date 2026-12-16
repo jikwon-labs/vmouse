@@ -18,13 +18,14 @@ class V: NSView {
     override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self)) }
     override func mouseMoved(with e: NSEvent) { l("move", e) }
 }
-class T: NSObject { @objc func hit(_ s: NSButton) { log("button-pressed") }; @objc func pick(_ m: NSMenuItem) { log("menu-picked \(m.title)") }; @objc func slide(_ s: NSSlider) { log("slider=\(Int(s.doubleValue))") } }
+class T: NSObject { @objc func hit(_ s: NSButton) { log("button-pressed") }; @objc func del(_ s: NSButton) { log("delete-pressed") }; @objc func pick(_ m: NSMenuItem) { log("menu-picked \(m.title)") }; @objc func slide(_ s: NSSlider) { log("slider=\(Int(s.doubleValue))") } }
 let t = T(), app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let w = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
 w.title = "vmouse-target"; w.acceptsMouseMovedEvents = true
 let v = V(frame: NSRect(x: 0, y: 0, width: 500, height: 400)); w.contentView = v
 let b = NSButton(title: "Press", target: t, action: #selector(T.hit)); b.frame = NSRect(x: 20, y: 20, width: 120, height: 32); v.addSubview(b)
+let x = NSButton(title: "삭제", target: t, action: #selector(T.del)); x.frame = NSRect(x: 160, y: 20, width: 100, height: 32); v.addSubview(x)
 let menu = NSMenu(); for n in ["One","Two","Three"] { let i = NSMenuItem(title: n, action: #selector(T.pick), keyEquivalent: ""); i.target = t; menu.addItem(i) }; b.menu = menu
 let s = NSSlider(value: 0, minValue: 0, maxValue: 100, target: t, action: #selector(T.slide)); s.frame = NSRect(x: 20, y: 70, width: 300, height: 24); v.addSubview(s)
 NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved,.mouseEntered,.mouseExited]) { e in log("monitor type=\(e.type.rawValue) win=\(e.windowNumber) loc=\(e.locationInWindow) active=\(NSApp.isActive) key=\(w.isKeyWindow)"); return e }
