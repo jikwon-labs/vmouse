@@ -99,7 +99,7 @@ final class Ghost {
     private func ui(_ f: @escaping () -> Void) { DispatchQueue.main.async { CATransaction.begin(); CATransaction.setDisableActions(true); f(); CATransaction.commit() } }
 
     /// 동작을 시작한다. 커서가 목표까지 미끄러져 간 뒤에 돌아온다.
-    func begin(_ label: String, at p: CGPoint) {
+    func begin(_ label: String, at p: CGPoint, quick: Bool = false) {
         var from: CGPoint?
         DispatchQueue.main.sync {
             turn += 1; hide?.cancel(); hide = nil; from = last; last = p
@@ -108,7 +108,7 @@ final class Ghost {
             CATransaction.commit()
         }
         if let a = from, a != p, !calm {
-            let ms = min(100, 40 + hypot(p.x - a.x, p.y - a.y) * 0.3), n = max(1, Int(ms / 8))   // 동작이 이만큼 늦어지므로 0.1초를 넘기지 않는다
+            let ms = quick ? 32 : min(100, 40 + hypot(p.x - a.x, p.y - a.y) * 0.3), n = max(1, Int(ms / 8))   // 동작이 이만큼 늦어지므로 0.1초를 넘기지 않는다
             let bend = min(40, hypot(p.x - a.x, p.y - a.y) * 0.08)
             for i in 1...n {
                 let t = Double(i) / Double(n), e = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2

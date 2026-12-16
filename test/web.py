@@ -9,6 +9,7 @@ def get(): return json.loads(S.stdout.readline())['result']
 def tool(t,**a): send(t,**a); return get()['content'][0]['text']
 def wins(q): return json.loads(subprocess.check_output(['./vmouse','windows',q]))
 def title(): return [w['title'] for w in json.loads(tool('windows',app='web-page'))]
+def title_cli(): return [w['title'] for w in wins('Google Chrome for Testing')]
 def ok(n,c,i=''): print('통과' if c else '실패',n,i); c or fails.append(n)
 try:
     W=json.loads(tool('windows',app='web-page'))[0]['window_id']; print(tool('read',window_id=W))
@@ -19,6 +20,10 @@ try:
     v=wins('vmouse-testing'); p=[w for w in v if 48<=w['width']<=50]; ok('웹 결제 버튼은 묻기',bool(p))
     for i,w in enumerate(v): subprocess.run(['./vmouse','shot',str(w['window_id']),f'out/sheet{i}.png']); print(i,w['x'],w['y'],w['width'],w['height'])
     subprocess.run(['./vmouse','click',str(p[0]['window_id']),'35','12']); r=get(); time.sleep(.4); ok('거절',r.get('isError') and not any('결제 true' in x for x in title()))
+    # 여러 동작 중간의 위험한 버튼도 묻고, 거절하면 뒤 동작은 하지 않는다
+    send('steps',window_id=W,steps=[dict(action='click',find='저장'),dict(action='click',find='결제하기'),dict(action='click',find='안쪽 글자 링크')]); time.sleep(2)
+    p=[w for w in wins('vmouse-testing') if 48<=w['width']<=50]; ok('여러 동작 중간에도 묻기',bool(p) and any('저장' in x for x in title_cli()),(len(p),title_cli()))
+    subprocess.run(['./vmouse','click',str(p[0]['window_id']),'35','12']); r=get(); time.sleep(.4); ok('거절하면 뒤 동작 안 함',r.get('isError') and 'not run' in r['content'][0]['text'] and any('저장' in x for x in title_cli()),r['content'][0]['text'][:80])
 finally:
     S.kill(); subprocess.run(['pkill','-f','user-data-dir='+prof])
 print('실패:',fails or '없음')

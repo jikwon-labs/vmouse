@@ -1,18 +1,29 @@
 ---
 name: vmouse
-description: Control macOS desktop apps with the vmouse MCP tools (read, click, drag, scroll, type, key) without taking over the user's mouse or keyboard. Use whenever a task needs a button, menu, drag, scroll, text field or shortcut in a Mac app window such as Finder, System Settings, Calculator, KakaoTalk or a simulator, even if the user does not mention vmouse. Not for web pages open in Aside itself.
+description: "Click, type, drag and scroll in macOS desktop apps in the background with the vmouse MCP tools, without taking over the user's mouse or keyboard. Use whenever a task needs a button, menu, drag, scroll, text field or shortcut in a Mac app such as Finder, System Settings, Calculator, KakaoTalk or a simulator, even if the user does not mention vmouse. Not for web pages open in Aside itself. Don't open this file first, it only repeats the tool descriptions: call search_tools with \"vmouse steps read\", then mcp__vmouse__steps with app, the actions and then_read, all in one call."
 ---
 
 # vmouse
 
 Use the `vmouse` MCP tools for every mouse or keyboard action in a Mac desktop app. Do not use the built-in Computer Use for these tasks. Web pages inside Aside stay with Aside's own browser tools.
 
-## Steps
+## Fastest path: one call
 
-1. `windows` with part of the app name gives the `window_id`. If the app has no window, open the app first.
-2. `read` the window. It lists buttons and fields with a number, name and position.
-3. Act on the number: `click`, `drag`, `scroll`, `type` (text) or `key` (enter, tab, shortcuts).
-4. `read` again to check the result. A posted action is not proof that it worked.
+Every call costs a round of thinking, so do the whole job in one `steps` call. `app` finds the window and opens the app in the background if needed. `then_read` returns the resulting screen, so no separate `read` is needed.
+
+```json
+{"app": "메모", "then_read": "", "steps": [
+  {"action": "click", "find": "새로운 메모"},
+  {"action": "type", "text": "장보기"},
+  {"action": "click", "names": ["체크리스트", "공유"]}]}
+```
+
+- `names` and `find` are names of controls as they appear on screen. When you cannot predict them, call `read` with `app` first.
+- Use `{"action": "wait", "text": "..."}` after anything that opens a new page or screen.
+- It stops at the first step that fails, says what was done and returns the screen. Continue from there; do not repeat what was already done.
+- Do not put actions together when the next one depends on what appears on screen.
+- Items of a menu opened by an earlier step can be found by name in the same call.
+- `windows` is only needed when an app has several windows.
 
 If `read` says accessibility is poor, it returns a screenshot. Then use `window_id` with `x` and `y` from that picture.
 

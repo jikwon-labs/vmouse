@@ -23,6 +23,17 @@ claude mcp add --scope user vmouse -- "$PWD/vmouse" mcp   # Claude Code 에 등�
 
 웹은 Chromium 과 Electron 을 따로 깨운다. Electron 에는 `AXManualAccessibility` 를 켜고 끝나면 되돌린다.
 
+## 여러 동작을 한 번에
+
+`steps` 는 누르기, 입력, 키, 스크롤, 끌기, 기다리기를 순서대로 한 번에 받는다. AI 가 동작마다 다시 생각하지 않아 빠르다.
+
+- 창 번호 대신 `app` 에 앱 이름(예: 계산기)을 주면 맨 앞 창을 찾는다. 꺼져 있으면 사용자의 화면은 그대로 두고 뒤에서 연다.
+- 번호 대신 `find` 로 이름을 주고, 버튼을 잇달아 누를 때는 `names` 에 이름을 순서대로 준다. 같은 이름이 여럿이면 누르지 않고 알려 준다.
+- 없는 이름은 웹에서는 3초, 데스크톱 앱에서는 0.3초(첫 동작)나 1.5초만 기다리고, 지금 화면을 함께 돌려준다.
+- 앞 동작이 펼친 메뉴의 항목도 이름으로 고른다. `read` 는 앱의 단축키도 함께 알려 준다.
+- 한 동작이 실패하면 거기서 멈추고 어디까지 했는지 알려 준다.
+- 보내기, 삭제 같은 버튼은 여러 동작 중간에 있어도 그때 묻는다. 거절하면 뒤 동작도 하지 않는다.
+
 ## 글자 입력
 
 `type` 은 글자를, `key` 는 Enter, Tab, 단축키를 그 창에만 보낸다. 한글 자판이 켜져 있어도 완성된 글자로 들어간다.
@@ -61,7 +72,7 @@ AI 커서는 MCP 로 쓸 때만 보인다. 마지막 동작 뒤 3초쯤 지나�
 
 ## 확인
 
-`./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더).
+`./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더), `python3 test/steps.py`(계산기와 어사이드에서 여러 동작을 한 번에).
 `out/vmouse-testing` 은 프로그램 클릭으로도 수락되는 시험용이라 실제로 쓰지 않는다.
 시안은 `design/cursor-options.html`(커서), `design/approve-options.html`(수락/거절, B 로 정함).
 

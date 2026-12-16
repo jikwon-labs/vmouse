@@ -74,6 +74,22 @@ extension Access {
         }
         return go(bar as! AXUIElement, 0)
     }
+    /// 앱 메뉴에 있는 단축키를 한 줄로. 여러 번 눌러야 할 일을 키 하나로 끝낼 수 있게 AI 에게 알려 준다.
+    static func shortcuts(_ w: Win) -> String {
+        guard w.layer == 0, let bar = get(AXUIElementCreateApplication(w.pid), "AXMenuBar"), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return "" }
+        var out: [String] = []; let end = Date().addingTimeInterval(0.4)
+        func go(_ e: AXUIElement, _ d: Int) {
+            guard d < 5, out.count < 45, Date() < end else { return }
+            if d > 1, let c = get(e, "AXMenuItemCmdChar") as? String, let k = c.unicodeScalars.first, c.count == 1, k.value > 32, k.value < 127, let t = get(e, "AXTitle") as? String, !t.isEmpty,
+               let m = (get(e, "AXMenuItemCmdModifiers") as? NSNumber)?.intValue, m < 8, (get(e, "AXEnabled") as? NSNumber)?.boolValue != false, !("qh".contains(c.lowercased()) && m & 5 == 0) {
+                out.append("\(t) \(m & 4 != 0 ? "ctrl+" : "")\(m & 2 != 0 ? "alt+" : "")\(m & 1 != 0 ? "shift+" : "")cmd+\(c.lowercased())"); return
+            }
+            for k in get(e, "AXChildren") as? [AXUIElement] ?? [] { go(k, d + 1) }
+        }
+        // 첫 칸은 애플 메뉴라 건너뛴다
+        for k in (get(bar as! AXUIElement, "AXChildren") as? [AXUIElement] ?? []).dropFirst() { go(k, 1) }
+        return out.isEmpty ? "" : "shortcuts for key: " + out.joined(separator: ", ")
+    }
     /// Enter 를 누르면 눌리는 대화상자 기본 버튼의 이름.
     static func defaultButton(_ w: Win) -> String? {
         guard let win = (get(AXUIElementCreateApplication(w.pid), "AXWindows") as? [AXUIElement])?.first(where: { windowID($0) == w.id }), let b = get(win, "AXDefaultButton"), CFGetTypeID(b) == AXUIElementGetTypeID() else { return nil }
@@ -100,7 +116,7 @@ extension VMouse {
         if ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "com.stablyai.orca"].contains(id) {
             throw VMError("vmouse does not type into terminal apps (\(win.app)); use a shell tool") }
         if userTyping(within: 2) { throw VMError("the user is typing in \(win.app) right now; nothing was typed. Try again later") }
-        Sky.tell(window: win.id, active: true); wait(30)
+        Sky.tell(window: win.id, active: true, pid: win.pid); wait(30)
     }
     func key(_ name: String, mods: CGEventFlags) throws {
         guard let code = Keys.codes[name] else { throw VMError("모르는 키 \(name)") }

@@ -7,11 +7,11 @@ import ApplicationServices
 
 struct Node {
     let id: Int, el: AXUIElement, role: String, name: String, value: String, frame: CGRect   // frame 은 화면 좌표
-    let visible: Bool, enabled: Bool, control: Bool, web: Bool, dom: String
+    let visible: Bool, enabled: Bool, control: Bool, web: Bool, dom: String, ident: String   // ident 는 앱 개발자가 붙인 영어 이름(예: Multiply)
 }
 
 enum Access {
-    private static let attrs = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPlaceholderValue", "AXHelp", "AXEnabled", "AXPosition", "AXSize", "AXChildren", "AXDOMIdentifier", "AXSelected"]
+    private static let attrs = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPlaceholderValue", "AXHelp", "AXEnabled", "AXPosition", "AXSize", "AXChildren", "AXDOMIdentifier", "AXSelected", "AXIdentifier"]
     private static let controls: Set = ["AXButton", "AXLink", "AXTextField", "AXTextArea", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXComboBox", "AXMenuItem", "AXMenuButton",
                                         "AXSlider", "AXIncrementor", "AXDisclosureTriangle", "AXColorWell", "AXSwitch", "AXTab", "AXScrollBar", "AXRow", "AXMenuBarItem"]
     private static var cache: [Int: (node: Node, window: UInt32)] = [:], next = 1
@@ -78,10 +78,11 @@ enum Access {
 
     struct Reading { var nodes: [Node] = [], web: [String] = [], poor: String?, cut = false, offscreen = 0 }
 
-    static func read(_ w: Win) -> Reading {
+    /// deep 이 아니면 스크롤로 가려진 목록 줄은 세기만 하고 읽지 않는다(파일이 많은 Finder 창은 다 읽으면 5초가 걸린다).
+    static func read(_ w: Win, deep: Bool = false) -> Reading {
         // 앱의 역할을 물어봐야 Chromium 이 웹 정보를 켠다. 창만 물으면 켜질 때도 있고 10초 넘게 안 켜질 때도 있다(실측)
         let kind = chromium(w.pid); if kind != .no { _ = get(app(w.pid), "AXRole") }
-        var r = walk(w)
+        var r = walk(w, deep)
         // Chromium 계열은 누가 물어봐야 웹 정보를 만들기 시작한다. 웹 요소가 아직 없으면 잠깐 기다렸다 다시 읽는다.
         // Electron 은 따로 요청해야 한다. AXEnhancedUserInterface 는 창 관리 앱을 방해할 수 있어 여기서는 쓰지 않는다.
         func empty() -> Bool { !r.nodes.contains(where: \.web) }
@@ -89,7 +90,7 @@ enum Access {
             waited[w.id, default: 0] += 1
             for i in 0..<9 where empty() {
                 if i == 2, kind == .electron, woken.insert(w.pid).inserted { AXUIElementSetAttributeValue(app(w.pid), "AXManualAccessibility" as CFString, kCFBooleanTrue) }
-                usleep(300_000); r = walk(w)
+                usleep(300_000); r = walk(w, deep)
             }
         }
         // 기본 모드의 Chromium 은 체크박스와 라디오가 켜졌는지 알려 주지 않는다. 그런 칸이 보일 때만 전체 모드를 켠다
@@ -98,7 +99,7 @@ enum Access {
             let fresh = full.insert(w.pid).inserted
             if fresh { AXUIElementSetAttributeValue(app(w.pid), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
             fullUntil = Date().addingTimeInterval(60)
-            for _ in 0..<14 where fresh && unsure() { usleep(200_000); r = walk(w) }
+            for _ in 0..<14 where fresh && unsure() { usleep(200_000); r = walk(w, deep) }
         }
         for n in r.nodes { cache[n.id] = (n, w.id) }
         if cache.count > 20_000 { let old = next - 10_000; cache = cache.filter { $0.key >= old } }
@@ -111,6 +112,8 @@ enum Access {
         if list.contains("Electron Framework.framework") { return .electron }
         return list.contains { n in n.hasSuffix(" Framework.framework") && ["Aside", "Chrom", "Edge", "Brave", "Arc", "Whale", "Vivaldi", "Opera"].contains { n.contains($0) } } ? .browser : .no
     }
+    static func isBrowser(_ w: Win) -> Bool { chromium(w.pid) != .no || ["Safari", "Firefox"].contains(w.app) }
+    static func owner(of id: Int) -> UInt32? { cache[id]?.window }
     /// 켜 둔 설정을 되돌린다.
     static func sleep(_ pid: pid_t) { if woken.remove(pid) != nil { AXUIElementSetAttributeValue(app(pid), "AXManualAccessibility" as CFString, kCFBooleanFalse) } }
     static func sleepAll() { for p in Array(woken) { sleep(p) }; plain() }
@@ -126,7 +129,9 @@ enum Access {
         if get(e, "AXRole") as? String == "AXStaticText" { return get(e, "AXValue") as? String ?? "" }
         return (get(e, "AXChildren") as? [AXUIElement] ?? []).prefix(12).map { texts($0, d + 1) }.filter { !$0.isEmpty }.joined(separator: " ")
     }
-    private static func walk(_ w: Win) -> Reading {
+    /// Chromium 은 스크롤로 밀려난 요소를 문서 가장자리에 두께 1 이하로 눌린 모양으로 알려 준다. 보이는 것이 아니다.
+    private static func edge(_ f: CGRect) -> Bool { (f.width < 2) != (f.height < 2) }
+    private static func walk(_ w: Win, _ deep: Bool) -> Reading {
         var out = Reading(), count = 0
         let end = Date().addingTimeInterval(5)
         let drift = drift(w)
@@ -139,6 +144,7 @@ enum Access {
                   let v = raw as? [AnyObject], v.count == attrs.count else { return }
             func s(_ i: Int) -> String { clean(v[i] as? String ?? "") }
             let role = s(0), sub = s(1), f = frame(v[8], v[9]).offsetBy(dx: drift.x, dy: drift.y), kids = v[10] as? [AXUIElement] ?? []
+            if role == "AXRow", !web, !deep, !f.isNull, f.intersection(clip).height < 1 { out.offscreen += 1; return }
             let isControl = controls.contains(role), isText = ["AXStaticText", "AXHeading", "AXImage"].contains(role), secret = sub == "AXSecureTextField"
             var name = [s(2), s(3)].first { !$0.isEmpty } ?? ""
             if name.isEmpty, isControl, !["AXTextField", "AXTextArea", "AXSlider", "AXScrollBar"].contains(role) { name = clean(texts(e)) }
@@ -150,12 +156,12 @@ enum Access {
             if (v[12] as? NSNumber)?.boolValue == true { value += value.isEmpty ? "selected" : ", selected" }
             if role == "AXWebArea" { out.web.append([s(2), (get(e, "AXURL") as? URL)?.absoluteString ?? ""].filter { !$0.isEmpty }.joined(separator: " | ")) }
             let seen = f.isNull ? CGRect.null : f.intersection(clip)
-            let shown = !seen.isNull && seen.width >= 1 && seen.height >= 1
+            let shown = !seen.isNull && seen.width >= 1 && seen.height >= 1 && !(web && edge(f))
             if (isControl && !(role == "AXMenuItem" && name.isEmpty)) || (isText && !name.isEmpty && !(inside?.contains(name) ?? false)) {
                 if !shown { out.offscreen += 1 }
                 out.nodes.append(Node(id: next, el: e, role: String(role.dropFirst(2)), name: String(name.prefix(120)), value: String(value.prefix(120)),
                                       frame: shown ? seen : f, visible: shown, enabled: (v[7] as? NSNumber)?.boolValue ?? true,
-                                      control: isControl, web: web, dom: s(11)))
+                                      control: isControl, web: web, dom: s(11), ident: s(13)))
                 next += 1
             }
             // 스크롤 영역은 보이는 부분만 남긴다
@@ -163,6 +169,8 @@ enum Access {
             for k in kids { go(k, inner.isNull ? .zero : inner, web || role == "AXWebArea", isControl && !name.isEmpty ? name : inside, depth + 1) }
         }
         go(top, w.frame, false, nil, 0)
+        // 메뉴가 닫힌 뒤에도 항목이 남아 있는 앱이 있다(계산기). 메뉴 창이 떠 있을 때만 있는 것으로 본다
+        if w.layer == 0, out.nodes.contains(where: { $0.role == "MenuItem" && !$0.web }), menus(of: w).isEmpty { out.nodes.removeAll { $0.role == "MenuItem" && !$0.web } }
         // 제목 줄 버튼과 스크롤 막대만 보이면 내용은 읽지 못한 것으로 본다
         // 웹 문서가 있는 창은 주소창 같은 브라우저 자체 버튼을 빼고 웹 내용만 본다
         let page = !out.web.isEmpty
@@ -188,7 +196,18 @@ enum Access {
         return lines.joined(separator: "\n")
     }
 
-    struct Spot { let win: Win, point: CGPoint, name: String; var el: AXUIElement? = nil }
+    struct Spot { let win: Win, point: CGPoint, name: String; var el: AXUIElement? = nil, at = CGRect.null }   // at 은 찾았을 때 앱이 알려 준 위치
+
+    /// 누르기 직전의 위치. 페이지가 뜨는 중이면 이미지나 광고 때문에 요소가 밀린다. 움직였으면 멈출 때까지 잠깐 기다린다.
+    static func latest(_ s: Spot) throws -> CGPoint {
+        guard let e = s.el, !s.at.isNull else { return s.point }
+        var f = frame(of: e); if f == s.at { return s.point }
+        for _ in 0..<12 { usleep(60_000); let n = frame(of: e); if n == f { break }; f = n }
+        guard !f.isNull, f.width >= 1, f.height >= 1, !edge(f) || edge(s.at) else { throw VMError("\"\(s.name)\" disappeared just before the click, so nothing was clicked; call read again") }
+        let p = CGPoint(x: s.point.x + f.midX - s.at.midX, y: s.point.y + f.midY - s.at.midY)
+        guard p.x >= 0, p.y >= 0, p.x < s.win.frame.width, p.y < s.win.frame.height else { throw VMError("\"\(s.name)\" moved out of the window just before the click, so nothing was clicked; call read again") }
+        return p
+    }
 
     /// 요소 번호를 지금 누를 수 있는 창과 좌표로 바꾼다. 화면 밖이면 보이게 스크롤하고, 그사이 바뀐 요소면 거절한다.
     static func resolve(_ id: Int) throws -> Spot {
@@ -204,14 +223,57 @@ enum Access {
         if n.role == "MenuItem", w.layer == 0 {
             let f = frame(of: n.el, in: w), c = CGPoint(x: f.midX, y: f.midY)
             if !f.isNull, let menu = listWindows().first(where: { $0.pid == w.pid && $0.layer > 0 && $0.frame.contains(c) }) { w = menu }
+            else if !n.web { throw VMError("the menu of \"\(n.name)\" is closed; open it first") }
         }
         var f = frame(of: n.el, in: w)
         if w.id != wid { f = frame(of: n.el, in: try window(wid)) }
-        if n.visible { let moved = f.intersection(n.frame); if !moved.isNull, moved.width >= 1, moved.height >= 1 { f = moved } }
+        let away = n.web && edge(f)
+        if n.visible, !away { let moved = f.intersection(n.frame); if !moved.isNull, moved.width >= 1, moved.height >= 1 { f = moved } }
         else { AXUIElementPerformAction(n.el, "AXScrollToVisible" as CFString); usleep(450_000); f = frame(of: n.el, in: w) }
+        if n.web, edge(f) { throw VMError("element \(id) \"\(n.name)\" is scrolled out of view and could not be brought in; scroll to it first") }
         let v = f.intersection(w.frame)
         guard !f.isNull, !v.isNull, v.width >= 1, v.height >= 1 else { throw VMError("element \(id) is outside the window; scroll to it first") }
-        return Spot(win: w, point: CGPoint(x: v.midX - w.frame.minX, y: v.midY - w.frame.minY), name: n.name, el: n.el)
+        return Spot(win: w, point: CGPoint(x: v.midX - w.frame.minX, y: v.midY - w.frame.minY), name: n.name, el: n.el, at: frame(of: n.el))
+    }
+
+    /// 이 앱이 지금 펼쳐 놓은 메뉴.
+    static func menus(of w: Win) -> [Win] { w.layer > 0 ? [] : listWindows().filter { $0.pid == w.pid && $0.layer == 101 && $0.frame.height > 10 } }
+    /// 이름이 같은 것, 앱이 붙인 영어 이름이 같은 것, 이름에 들어 있는 것 순서로 찾는다.
+    static func matches(_ name: String, _ role: String, _ typing: Bool, _ r: Reading) -> [Node] {
+        let q = clean(name), fields: Set = ["TextField", "TextArea", "ComboBox", "SearchField"]
+        func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: .caseInsensitive) == .orderedSame }
+        let all = r.nodes.filter { $0.control && (role.isEmpty ? (!typing || fields.contains($0.role)) : same($0.role, role)) }
+        var hits = all.filter { same($0.name, q) }
+        if hits.isEmpty { hits = all.filter { same($0.ident, q) } }
+        if hits.isEmpty { hits = all.filter { $0.name.localizedCaseInsensitiveContains(q) } }
+        let shown = hits.filter(\.visible); return shown.isEmpty ? hits : shown
+    }
+    /// 이름으로 요소를 찾는다. 아직 없으면 나타날 때까지 기다린다. 같은 이름이 여럿이면 고르지 않고 알려 준다.
+    static func find(_ name: String, role: String, typing: Bool, in w: Win, timeout: Double, stop: () -> Bool) throws -> (id: Int, reading: Reading) {
+        let q = clean(name), end = Date().addingTimeInterval(timeout); var deep = false
+        while true {
+            if stop() { throw VMError("cancelled") }
+            let r = read(w, deep: deep); var list = matches(q, role, typing, r)
+            if list.count == 1 { return (list[0].id, r) }
+            // 방금 누른 것이 메뉴를 펼쳤으면 항목은 따로 뜬 메뉴 창에 있다
+            if list.isEmpty { for m in menus(of: w) { let x = read(m), l = matches(q, role, typing, x); if l.count == 1 { return (l[0].id, x) }; list += l } }
+            if list.count > 1 {
+                throw VMError("\(list.count) elements match \"\(q)\"; give element or role. " + list.prefix(6).map { "[\($0.id)] \($0.role) \"\($0.name)\" at \(Int($0.frame.midX - w.frame.minX)),\(Int($0.frame.midY - w.frame.minY))" }.joined(separator: "; "))
+            }
+            if !deep, r.web.isEmpty { deep = true; continue }   // 가려진 목록 줄까지 한 번 더 본다
+            guard Date() < end else { throw VMError("no \(typing ? "text field" : "control") named \"\(q)\" is on screen (waited \(String(format: "%.1f", timeout)) s)") }
+            usleep(60_000)
+        }
+    }
+    /// 창 어딘가에 이 글자가 나타날 때까지 기다린다.
+    static func wait(for text: String, in w: Win, timeout: Double, stop: () -> Bool) throws {
+        let end = Date().addingTimeInterval(timeout)
+        while true {
+            if stop() { throw VMError("cancelled") }
+            let r = read(w); if (r.web + r.nodes.filter(\.visible).flatMap { [$0.name, $0.value] }).contains(where: { $0.localizedCaseInsensitiveContains(text) }) { return }
+            guard Date() < end else { throw VMError("\"\(text)\" did not appear within \(Int(timeout)) seconds") }
+            usleep(80_000)
+        }
     }
 
     /// 그 자리의 웹 슬라이더.

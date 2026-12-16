@@ -56,8 +56,14 @@ enum Sky {
     }
     static var ready: Bool { postToPid != nil && setInt != nil && setLoc != nil && postRecord != nil && setFront != nil && front() != nil }
 
+    private static var used: [UInt32: (pid: pid_t, at: Date)] = [:]
+    /// 한동안 쓰지 않은 앱에는 "비활성" 을 알린다. 사용자가 지금 쓰고 있는 앱은 건드리지 않는다.
+    static func rest(after s: Double) {
+        for (id, u) in used where Date().timeIntervalSince(u.at) >= s { if front()?.pid == u.pid { used[id] = nil } else { tell(window: id, active: false) } }
+    }
     /// 창을 앞으로 올리지 않고 대상 앱에게만 "활성/비활성" 을 알린다. 사용자의 앞 창에는 아무것도 보내지 않는다.
-    @discardableResult static func tell(window: UInt32, active: Bool) -> Bool {
+    @discardableResult static func tell(window: UInt32, active: Bool, pid: pid_t = 0) -> Bool {
+        used[window] = active ? (pid, Date()) : nil
         guard let postRecord, let mainConn, let winOwner, let connPSN else { return false }
         var conn: UInt32 = 0
         guard winOwner(mainConn(), window, &conn) == 0 else { return false }
@@ -75,9 +81,9 @@ struct Win { let id: UInt32, pid: pid_t, app: String, title: String, frame: CGRe
     var json: [String: Any] { ["window_id": id, "pid": pid, "app": app, "title": title, "layer": layer, "on_screen": onScreen,
         "x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height] } }
 
-func listWindows(all: Bool = false) -> [Win] {
-    let opt: CGWindowListOption = all ? [.optionAll] : [.optionOnScreenOnly]
-    let raw = CGWindowListCopyWindowInfo(opt, kCGNullWindowID) as? [[String: Any]] ?? []
+func listWindows(all: Bool = false, only: UInt32? = nil) -> [Win] {
+    let opt: CGWindowListOption = only != nil ? [.optionIncludingWindow] : all ? [.optionAll] : [.optionOnScreenOnly]
+    let raw = CGWindowListCopyWindowInfo(opt, only ?? kCGNullWindowID) as? [[String: Any]] ?? []
     return raw.compactMap { d in
         guard let id = d[kCGWindowNumber as String] as? UInt32, let pid = d[kCGWindowOwnerPID as String] as? pid_t,
               let b = d[kCGWindowBounds as String] as? NSDictionary, let f = CGRect(dictionaryRepresentation: b) else { return nil }
@@ -86,7 +92,7 @@ func listWindows(all: Bool = false) -> [Win] {
     }
 }
 func window(_ id: UInt32) throws -> Win {
-    guard let w = listWindows(all: true).first(where: { $0.id == id }) else { throw VMError("창 \(id) 없음") }
+    guard let w = listWindows(only: id).first(where: { $0.id == id }) else { throw VMError("창 \(id) 없음") }
     return w
 }
 
@@ -116,7 +122,7 @@ final class FrontGuard {
         self.target = target
         // 앞 동작의 감시가 아직 남아 있으면 이어받는다. 그사이 대상 앱이 앞으로 나왔어도 되돌릴 창을 잃지 않는다
         let old = Self.last, now = Sky.front(); Self.last = nil
-        if let old { old.running = false; old.done.wait() }
+        if let old { old.running = false; old.done.wait(); if old.restored > 0 { VMouse.cool() } }
         if let old, let b = old.before, now?.pid == target, old.target == target, b.pid != target, !Self.humanActed() { before = b; window = old.window }
         else { before = now; let pid = now?.pid; window = listWindows().first { $0.pid == pid && $0.layer == 0 }?.id }
         if debug { print("guard before=\(before?.pid ?? -1) target=\(target) t=\(Date().timeIntervalSince1970)") }
@@ -186,9 +192,17 @@ final class VMouse {
         set(e, 58, group)
     }
     /// 대상 앱이 클릭을 받을 준비를 시킨다. primer 는 Chromium 이 첫 클릭을 사용자 동작으로 인정하게 하는 화면 밖 클릭.
-    private func prepare(_ p: CGPoint, primer: Bool) throws {
+    /// 같은 창을 방금 눌렀으면 이미 준비된 상태라 건너뛴다.
+    private static var warm: (id: UInt32, front: pid_t?, at: Date)?
+    static func cool() { warm = nil }
+    static func isWarm(_ id: UInt32) -> Bool {
+        guard let w = warm, w.id == id, Date().timeIntervalSince(w.at) < 0.8 else { return false }
+        return w.front == Sky.front()?.pid
+    }
+    private func prepare(_ p: CGPoint, primer: Bool, quick: Bool = false) throws {
         group += 1
-        Sky.tell(window: win.id, active: true); sleep(20)
+        if quick { try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(5); return }
+        Sky.tell(window: win.id, active: true, pid: win.pid); sleep(20)
         try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(5)
         if primer { try prime() }
     }
@@ -199,12 +213,16 @@ final class VMouse {
         try post(.leftMouseUp, o, phase: 2, subtype: 3); sleep(30)
     }
     func move(_ p: CGPoint) throws { try check(p); group += 1; try post(.mouseMoved, p, state: 0, phase: 2) }
-    func click(_ p: CGPoint, _ b: Button = .left, count: Int = 1, mods: CGEventFlags = [], primer: Bool) throws {
-        try check(p); try prepare(p, primer: primer)
+    /// latest 는 누르기 바로 직전의 위치. 준비하는 동안 요소가 밀렸을 수 있다.
+    func click(_ q: CGPoint, _ b: Button = .left, count: Int = 1, mods: CGEventFlags = [], primer: Bool, quick: Bool = false, latest: (() throws -> CGPoint)? = nil) throws {
+        try check(q); try prepare(q, primer: primer, quick: quick)
+        let p = try latest?() ?? q
+        if p != q { try check(p); try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(5) }
         for i in 1...max(1, min(count, 3)) {
             try post(b.down, p, b, state: Int64(i), mods: mods); sleep(20)
-            try post(b.up, p, b, state: Int64(i), mods: mods); sleep(20)
+            try post(b.up, p, b, state: Int64(i), mods: mods); sleep(quick ? 10 : 20)
         }
+        Self.warm = (win.id, Sky.front()?.pid, Date())
     }
     func drag(_ path: [CGPoint], _ b: Button = .left, ms: Double = 400, mods: CGEventFlags = [], primer: Bool) throws {
         guard path.count >= 2 else { throw VMError("드래그는 점이 둘 이상 필요합니다") }
