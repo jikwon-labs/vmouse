@@ -1,0 +1,24 @@
+# 켜져 있는 어사이드에 test/form.html 을 새 탭으로 열고 체크박스, 선택 상자, 슬라이더, 입력칸을 확인한 뒤 탭을 닫는다.
+import json,subprocess,time,os,re
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..')
+S=subprocess.Popen(['./vmouse','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); fails=[]
+def tool(t,**a): S.stdin.write(json.dumps(dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name=t,arguments=a)))+'\n'); S.stdin.flush(); return json.loads(S.stdout.readline())['result']['content'][0]['text']
+def ok(n,c,i=''): print('통과' if c else '실패',n,i); c or fails.append(n)
+def line(q,role): return next((l for l in tool('read',window_id=W,query=q).split('\n') if role in l),'')
+def num(l): return int(l.split(']')[0][1:])
+subprocess.run(['open','-g','-a','Aside','test/form.html']); time.sleep(2)
+W=next(w['window_id'] for w in json.loads(tool('windows',app='vm form')) if w['layer']==0)
+try:
+    ok('켜진 상태 읽기','value="1' in line('check two','CheckBox')); ok('꺼진 상태 읽기','value="0' in line('check one','CheckBox'))
+    tool('click',element=num(line('check one','CheckBox'))); ok('체크하기','value="1' in line('check one','CheckBox'))
+    for t in ('Two','Three'):
+        tool('click',element=num(line('select','PopUp'))); time.sleep(.3); tool('click',element=num(line(t,'MenuItem'))); time.sleep(.3); ok('선택 상자 '+t,f'value="{t}"' in line('select','PopUp'))
+    x,y=map(int,re.search(r'at (\d+),(\d+)',line('range','Slider')).groups())
+    for b,lo,hi in ((x+120,76,84),(x-150,8,16)):   # 슬라이더의 접근성 값은 한 박자 늦으므로 페이지가 받은 값으로 본다
+        tool('drag',window_id=W,path=[[x,y],[b,y]]); time.sleep(.3); n=int(re.search(r'range now (\d+)',line('range now','StaticText')).group(1)); ok('슬라이더 끌기',lo<=n<=hi,n)
+    ok('라벨에는 입력하지 않기','label' in tool('type',element=num(line('city','StaticText')),text='x'))
+    ok('입력칸','부산' in tool('type',element=num(line('city','ComboBox')),text='부산'))
+finally:
+    if 'vm form |' in tool('read',window_id=W,query='zzz'): tool('key',window_id=W,key='w',modifiers=['cmd'])
+    S.stdin.close(); S.wait()
+print('실패:',fails or '없음')

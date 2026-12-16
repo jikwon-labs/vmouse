@@ -42,11 +42,17 @@ extension Access {
     /// 요소에 글자 커서를 둔다. 됐는지 다시 읽어서 확인한다.
     static func setFocus(_ e: AXUIElement, _ w: Win) -> Bool {
         AXUIElementSetAttributeValue(e, "AXFocused" as CFString, kCFBooleanTrue)
-        for _ in 0..<10 { usleep(40_000); if holds(e, w) { return true } }
+        for _ in 0..<40 { usleep(10_000); if holds(e, w) { return true } }
         return false
     }
     static func holds(_ e: AXUIElement, _ w: Win) -> Bool {
         guard let v = get(AXUIElementCreateApplication(w.pid), "AXFocusedUIElement") else { return false }; return CFEqual(v, e)
+    }
+    /// 친 글자가 칸에 다 들어올 때까지 기다린 뒤 값을 읽는다. 값이 잠깐 그대로면 다 들어온 것으로 본다.
+    static func settled(_ e: AXUIElement, from before: String?) -> String? {
+        var v = value(e), same = 0
+        for _ in 0..<30 { usleep(15_000); let n = value(e); same = n == v ? same + 1 : 0; v = n; if same >= (v == before ? 12 : 3) { break } }
+        return v
     }
     static func value(_ e: AXUIElement) -> String? { get(e, "AXValue") as? String }
     static func selectAll(_ e: AXUIElement) -> Bool {
@@ -81,7 +87,7 @@ extension VMouse {
         for down in [true, false] {
             guard let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: code, keyDown: down) else { throw VMError("키 이벤트 생성 실패") }
             if let text { let u = Array(text.utf16); e.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u) }
-            e.flags = f; Sky.postToPid!(win.pid, e); wait(5)
+            e.flags = f; Sky.postToPid!(win.pid, e); wait(2)
         }
     }
     /// 사용자가 같은 앱에서 타이핑 중이면 글자가 섞이므로 멈춘다.
@@ -94,11 +100,13 @@ extension VMouse {
         if ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "com.stablyai.orca"].contains(id) {
             throw VMError("vmouse does not type into terminal apps (\(win.app)); use a shell tool") }
         if userTyping(within: 2) { throw VMError("the user is typing in \(win.app) right now; nothing was typed. Try again later") }
-        Sky.tell(window: win.id, active: true); wait(80)
+        Sky.tell(window: win.id, active: true); wait(30)
     }
     func key(_ name: String, mods: CGEventFlags) throws {
         guard let code = Keys.codes[name] else { throw VMError("모르는 키 \(name)") }
-        try send(code, nil, mods); wait(60)   // 글자를 덧붙이면 메뉴 단축키가 실행되지 않는다(실측)
+        // 뒤에서 막 켜진 앱은 창을 한 번 누르기 전까지 메뉴 단축키를 실행하지 않는다(실측: 텍스트 편집기)
+        if mods.contains(.maskCommand), win.layer == 0 { try prime() }
+        try send(code, nil, mods); wait(20)   // 글자를 덧붙이면 메뉴 단축키가 실행되지 않는다(실측)
     }
     /// 한 글자씩 친다. 도중에 글자 커서가 다른 칸으로 옮겨가면 바로 멈춘다.
     func type(_ text: String, into e: AXUIElement?, stop: () -> Bool) throws {
@@ -113,8 +121,8 @@ extension VMouse {
             if i % 8 == 0, let e, !Access.holds(e, win) { throw VMError("stopped after \(done) characters because the keyboard focus moved to another field; call read again") }
             // 줄바꿈은 ⇧Enter 로 보낸다. 채팅 앱에서 그냥 Enter 는 전송이다
             if p == "\n" { try send(36, nil, .maskShift) } else { try send(0, p, []) }
-            done += p.count; wait(p.count > 1 ? 12 : 4)
+            done += p.count; wait(p.count > 1 ? 12 : 2)
         }
-        wait(120)
+        wait(30)
     }
 }

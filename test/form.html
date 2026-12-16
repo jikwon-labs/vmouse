@@ -1,0 +1,11 @@
+<!doctype html><meta charset=utf-8><title>vm form</title><style>body{font:16px sans-serif;margin:30px}div{margin:14px 0}</style>
+<div><label><input type=checkbox id=c1> check one</label> <label><input type=checkbox id=c2 checked> check two</label></div>
+<div><label><input type=radio name=r id=r1> radio one</label> <label><input type=radio name=r id=r2> radio two</label></div>
+<div><label>range <input type=range id=rg min=0 max=100 value=50 style="width:400px"></label></div>
+<div><label>select <select id=s><option>Zero<option>One<option>Two<option>Three</select></label></div>
+<div><label>city <input list=l id=dl><datalist id=l><option>Seoul<option>Seattle<option>Busan</datalist></label></div>
+<div><button id=b onclick="n.textContent='count '+(++k)">hit</button> <span id=n>count 0</span></div>
+<div id=pad style="width:400px;height:80px;background:#ddd">pad</div><p id=log>log</p><p id=now>range now 50</p>
+<script>let k=0,L=[];const out=()=>log.textContent='log '+L.slice(-6).join(' | ');
+for(const t of ['pointerdown','pointermove','pointerup','mousemove'])for(const e of [pad,rg])e.addEventListener(t,v=>{L.push(e.id+' '+t+' b'+v.button+' bs'+v.buttons+' x'+Math.round(v.clientX));out()});
+rg.oninput=()=>{now.textContent='range now '+rg.value}</script>

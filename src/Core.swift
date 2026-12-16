@@ -108,18 +108,22 @@ func flags(_ mods: [String]) throws -> CGEventFlags {
 /// 동작 도중 대상 앱이 스스로 맨 앞으로 나오면(드래그앤드롭을 놓을 때 등) 사용자가 쓰던 창으로 곧바로 되돌린다.
 /// 그 순간 사용자가 직접 클릭이나 키 입력을 했으면 사용자의 전환으로 보고 건드리지 않는다.
 final class FrontGuard {
-    private let before = Sky.front(), target: pid_t, window: UInt32?
+    private let before: (psn: [UInt8], pid: pid_t)?, target: pid_t, window: UInt32?
     private var running = true; private(set) var restored = 0
+    private static var last: FrontGuard?, acted = Date.distantPast
     private let done = DispatchSemaphore(value: 0)
     init(target: pid_t) {
         self.target = target
+        // 앞 동작의 감시가 아직 남아 있으면 이어받는다. 그사이 대상 앱이 앞으로 나왔어도 되돌릴 창을 잃지 않는다
+        let old = Self.last, now = Sky.front(); Self.last = nil
+        if let old { old.running = false; old.done.wait() }
+        if let old, let b = old.before, now?.pid == target, old.target == target, b.pid != target, !Self.humanActed() { before = b; window = old.window }
+        else { before = now; let pid = now?.pid; window = listWindows().first { $0.pid == pid && $0.layer == 0 }?.id }
         if debug { print("guard before=\(before?.pid ?? -1) target=\(target) t=\(Date().timeIntervalSince1970)") }
-        let pid = before?.pid
-        window = listWindows().first { $0.pid == pid && $0.layer == 0 }?.id
         guard let before, before.pid != target else { done.signal(); return }
         Thread.detachNewThread { [self] in
             while running {
-                if let now = Sky.front(), now.pid == target, !humanActed() {
+                if let now = Sky.front(), now.pid == target, !Self.humanActed() {
                     if debug { print("guard hit t=\(Date().timeIntervalSince1970) win=\(window ?? 0)") }
                     _ = Sky.setFront?(before.psn, window ?? 0, 0x200)
                     if let window { Sky.makeKey(psn: before.psn, window: window) }
@@ -130,9 +134,17 @@ final class FrontGuard {
             done.signal()
         }
     }
-    private func humanActed() -> Bool {
+    private static func humanActed() -> Bool {
         [CGEventType.leftMouseDown, .keyDown].contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < 0.4 }
     }
+    /// 답을 먼저 돌려주고 감시만 잠깐 더 한다.
+    func finishLater(after ms: Double) {
+        Self.last = self; Self.acted = Date()
+        DispatchQueue.global().asyncAfter(deadline: .now() + ms / 1000) { [self] in running = false }
+    }
+    /// 방금 한 동작이 화면에 나타날 시간을 준다. 읽기와 캡처 앞에서 부른다.
+    static func settle(_ s: Double = 0.15) { let left = s - Date().timeIntervalSince(acted); if left > 0, left <= s { usleep(useconds_t(left * 1_000_000)) } }
+    static func drain() { last?.done.wait(); last = nil }
     func finish(after ms: Double) { usleep(useconds_t(ms * 1000)); running = false; done.wait(); if debug { print("guard end front=\(Sky.front()?.pid ?? -1) t=\(Date().timeIntervalSince1970)") } }
 }
 
@@ -176,20 +188,22 @@ final class VMouse {
     /// 대상 앱이 클릭을 받을 준비를 시킨다. primer 는 Chromium 이 첫 클릭을 사용자 동작으로 인정하게 하는 화면 밖 클릭.
     private func prepare(_ p: CGPoint, primer: Bool) throws {
         group += 1
-        Sky.tell(window: win.id, active: true); sleep(50)
-        try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(15)
-        if primer {
-            let o = CGPoint(x: -1, y: -1)
-            try post(.leftMouseDown, o, phase: 1, subtype: 3); sleep(1)
-            try post(.leftMouseUp, o, phase: 2, subtype: 3); sleep(100)
-        }
+        Sky.tell(window: win.id, active: true); sleep(20)
+        try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(5)
+        if primer { try prime() }
+    }
+    /// 창 밖(-1,-1) 클릭. 아무것도 누르지 않지만 앱이 이 창을 쓰는 중인 창으로 여기게 한다.
+    func prime() throws {
+        let o = CGPoint(x: -1, y: -1)
+        try post(.leftMouseDown, o, phase: 1, subtype: 3); sleep(1)
+        try post(.leftMouseUp, o, phase: 2, subtype: 3); sleep(30)
     }
     func move(_ p: CGPoint) throws { try check(p); group += 1; try post(.mouseMoved, p, state: 0, phase: 2) }
     func click(_ p: CGPoint, _ b: Button = .left, count: Int = 1, mods: CGEventFlags = [], primer: Bool) throws {
         try check(p); try prepare(p, primer: primer)
         for i in 1...max(1, min(count, 3)) {
-            try post(b.down, p, b, state: Int64(i), mods: mods); sleep(30)
-            try post(b.up, p, b, state: Int64(i), mods: mods); sleep(60)
+            try post(b.down, p, b, state: Int64(i), mods: mods); sleep(20)
+            try post(b.up, p, b, state: Int64(i), mods: mods); sleep(20)
         }
     }
     func drag(_ path: [CGPoint], _ b: Button = .left, ms: Double = 400, mods: CGEventFlags = [], primer: Bool) throws {

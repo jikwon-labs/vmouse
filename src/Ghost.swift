@@ -108,7 +108,7 @@ final class Ghost {
             CATransaction.commit()
         }
         if let a = from, a != p, !calm {
-            let ms = min(420, 160 + hypot(p.x - a.x, p.y - a.y) * 0.35), n = max(1, Int(ms / 8))
+            let ms = min(100, 40 + hypot(p.x - a.x, p.y - a.y) * 0.3), n = max(1, Int(ms / 8))   // 동작이 이만큼 늦어지므로 0.1초를 넘기지 않는다
             let bend = min(40, hypot(p.x - a.x, p.y - a.y) * 0.08)
             for i in 1...n {
                 let t = Double(i) / Double(n), e = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2

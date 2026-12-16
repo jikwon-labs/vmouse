@@ -68,8 +68,9 @@ private func call(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ approver
         let q = a["app"] as? String ?? ""
         let ws = listWindows().filter { $0.app != "vmouse" && (q.isEmpty || $0.app.localizedCaseInsensitiveContains(q) || $0.title.localizedCaseInsensitiveContains(q)) }
         return [text(String(data: try JSONSerialization.data(withJSONObject: ws.map(\.json), options: [.sortedKeys]), encoding: .utf8)!)]
-    case "screenshot": return [try image(try win())]
+    case "screenshot": FrontGuard.settle(); return [try image(try win())]
     case "read":
+        FrontGuard.settle()
         let w = try win(), r = Access.read(w), body = Access.describe(r, w, query: a["query"] as? String ?? "", limit: max(1, min(1000, Int(opt("limit") ?? 250))))
         guard let why = r.poor else { return [text(body)] }
         let intro = body + "\n\naccessibility is poor in this window: \(why). "
@@ -106,7 +107,10 @@ private func call(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ approver
             if typing, f?.secret == true { throw VMError("This is a password field. vmouse never types there; ask the user to fill it in.") }
             if f?.terminal == true { throw VMError("vmouse does not type into terminals; use a shell tool") }
         }
-        try refuse(s?.el.map(Access.focus)); try m.wake()   // 커서를 옮기기 전에 먼저 거른다
+        try refuse(s?.el.map(Access.focus))
+        if typing, let s, let e = s.el, ["AXStaticText", "AXHeading", "AXImage"].contains(Access.get(e, "AXRole") as? String ?? "") {
+            throw VMError("\"\(s.name)\" is a label, not a text field. Give the number of the TextField, TextArea or ComboBox next to it") }
+        try m.wake()   // 커서를 옮기기 전에 먼저 거른다
         if let s, let e = s.el, !Access.holds(e, m.win), !Access.setFocus(e, m.win) {
             if Access.focus(of: e).text { try m.click(s.point, primer: m.win.layer == 0); usleep(150_000) }   // 접근성으로 안 되면 그 칸을 눌러 본다
             let got = try Access.focused(m.win)
@@ -124,9 +128,10 @@ private func call(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ approver
     func run(_ w: Win, _ p: CGPoint, _ label: String, wait: Double = 150, _ act: (VMouse) throws -> Void) throws {
         if approver.isCancelled { throw VMError("cancelled") }
         let m = try VMouse(w.id); try m.check(p); m.onMark = ghost.mark
-        let g = FrontGuard(target: w.pid); defer { g.finish(after: wait); ghost.end() }
+        let g = FrontGuard(target: w.pid); defer { g.finishLater(after: wait); ghost.end() }
         ghost.begin(label, at: m.screen(p)); try act(m)
     }
+    let lag = "The browser reports a slider's value one step late, so read may still show the old one; check with screenshot"
     switch name {
     case "click":
         let n = Int(opt("count") ?? 1), s = try permit(try spot("element")) { try spot("element") }
@@ -136,6 +141,7 @@ private func call(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ approver
             guard s.win.layer == 101, b == .left else { return }
             for _ in 0..<2 { usleep(350_000); guard (try? window(s.win.id))?.onScreen == true else { return }; try m.click(s.point, b, mods: mods, primer: false) }
         }
+        if let e = s.el, Access.get(e, "AXRole") as? String == "AXSlider", Access.focus(of: e).web { return [text("clicked the slider \"\(s.name)\" in window \(s.win.id). \(lag)")] }
         return [text("posted click to \(s.win.app) window \(s.win.id)\(s.name.isEmpty ? "" : " on \"\(s.name)\""); check the result with read")]
     case "drag":
         var w: Win, path: [CGPoint]
@@ -143,15 +149,22 @@ private func call(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ approver
             let f = try Access.resolve(Int(try d("from_element"))), t = try Access.resolve(Int(try d("to_element")))
             guard f.win.id == t.win.id else { throw VMError("두 요소가 다른 창에 있습니다") }; return (f, t)
         }
+        var rail: AXUIElement?
         if opt("from_element") != nil {
-            let s = try permit(try ends().0) { try ends().0 }, e = try ends(); w = s.win; path = [e.0.point, e.1.point]
+            let s = try permit(try ends().0) { try ends().0 }, e = try ends(); w = s.win; path = [e.0.point, e.1.point]; rail = Access.slider(at: path[0], in: w)
         } else {
             guard let raw = a["path"] as? [[NSNumber]], raw.count >= 2, raw.allSatisfy({ $0.count == 2 }) else { throw VMError("path 는 [[x,y],...] 형식입니다") }
             path = raw.map { CGPoint(x: $0[0].doubleValue, y: $0[1].doubleValue) }; w = try win()
+            rail = Access.slider(at: path[0], in: w)
             func start() throws -> Access.Spot { let w = try win(); return Access.Spot(win: w, point: path[0], name: Access.name(at: path[0], in: w) ?? "") }
             if ask != nil { w = try permit(try start(), start).win }
         }
         try run(w, path[0], "드래그", wait: 700) { try $0.drag(path, b, ms: min(10_000, max(50, opt("duration_ms") ?? 400)), mods: mods, primer: w.layer == 0) }
+        // 웹 슬라이더는 실제 마우스 버튼이 눌렸는지를 보고 끌기를 무시한다. 끝 지점을 한 번 눌러 옮긴다
+        if let rail, b == .left, let p = Access.along(rail, path.last!, in: w) {
+            usleep(60_000); try run(w, p, "클릭") { try $0.click(p, primer: w.layer == 0) }
+            return [text("moved the slider to \(Int(p.x)),\(Int(p.y)) in window \(w.id). \(lag)")]
+        }
         return [text("posted drag to \(w.app) window \(w.id); check the result with read")]
     case "scroll":
         let s = try spot("element"); func wheel(_ k: String) -> Int32 { Int32(max(-20_000, min(20_000, opt(k) ?? 0))) }
@@ -163,7 +176,7 @@ private func call(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ approver
         guard t.count <= 5000 else { throw VMError("text is longer than 5000 characters; split it") }
         guard !t.unicodeScalars.contains(where: { ($0.value < 32 && $0 != "\n" && $0 != "\r") || $0.value == 127 }) else { throw VMError("text has a tab or control character; use the key tool for tab") }
         let s = opt("element") != nil ? try spot("element") : nil, w = try s?.win ?? win(), m = try VMouse(w.id)
-        let g = FrontGuard(target: w.pid); defer { g.finish(after: 150); ghost.end() }
+        let g = FrontGuard(target: w.pid); defer { g.finishLater(after: 150); ghost.end() }
         var f = try aim(m, s, typing: true); let at = place(w, f)
         guard f == nil || f!.text else { throw VMError("the keyboard focus is on \(f!.role.dropFirst(2)) \"\(short(f!.name, 40))\", not a text field; give the element of a text field") }
         if ask != nil || f == nil {   // 글자 받는 곳을 알 수 없으면 단축키로 먹힐 수 있어 묻는다
@@ -176,7 +189,7 @@ private func call(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ approver
             if t.isEmpty, before?.isEmpty != true { try m.key("delete", mods: []) }
         }
         try m.type(t, into: f?.el, stop: { approver.isCancelled })
-        guard let e = f?.el, let after = Access.value(e) else { return [text("typed \(t.count) characters in \(w.app) window \(w.id); the field cannot be read, check with screenshot")] }
+        guard let e = f?.el, let after = Access.settled(e, from: before) else { return [text("typed \(t.count) characters in \(w.app) window \(w.id); the field cannot be read, check with screenshot")] }
         if after == before, !t.isEmpty, !(replace && after == t) {
             // 키를 안 받는 칸이면 접근성으로 한 번 넣어 본다
             AXUIElementSetAttributeValue(e, "AXSelectedText" as CFString, t as CFString); usleep(200_000)
@@ -189,7 +202,7 @@ private func call(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ approver
         guard Keys.codes[k] != nil else { throw VMError("unknown key \"\(k)\"") }
         if k.count == 1, mods.subtracting(.maskShift).isEmpty { throw VMError("use type for plain characters; key is for shortcuts") }
         let s = opt("element") != nil ? try spot("element") : nil, w = try s?.win ?? win(), m = try VMouse(w.id), shown = Keys.label(k, mods)
-        let g = FrontGuard(target: w.pid); defer { g.finish(after: 150); ghost.end() }
+        let g = FrontGuard(target: w.pid); defer { g.finishLater(after: 150); ghost.end() }
         let f = try aim(m, s, typing: false), at = place(w, f), reason = danger(k, mods, w, f)
         if ask != nil || reason != nil {
             let title = ask.map { short($0, 46) + (reason != nil && !$0.contains(shown) ? " (\(shown))" : "") } ?? reason!
@@ -243,6 +256,12 @@ func runMCP() -> Never {
     let app = NSApplication.shared; app.setActivationPolicy(.accessory)
     let ghost = Ghost(), approver = Approver(), work = DispatchQueue(label: "vmouse.work"), lock = NSLock()
     var current = "", dropped: Set<String> = []
+    let idle = DispatchSource.makeTimerSource(queue: work); idle.schedule(deadline: .now() + 10, repeating: 10); idle.setEventHandler { Access.plain(ifIdle: true) }; idle.resume()
+    // 부모가 종료 신호를 보내도 켜 둔 접근성 설정을 되돌리고 끝낸다
+    let stops = [SIGTERM, SIGINT, SIGHUP].map { n -> DispatchSourceSignal in
+        signal(n, SIG_IGN); let s = DispatchSource.makeSignalSource(signal: n, queue: .global())
+        s.setEventHandler { approver.cancel(); work.sync { Access.sleepAll() }; exit(0) }; s.resume(); return s
+    }
     func send(_ m: [String: Any]) { lock.withLock { if var d = try? JSONSerialization.data(withJSONObject: m) { d.append(10); d.withUnsafeBytes { b in var o = 0; while o < b.count { let n = write(1, b.baseAddress! + o, b.count - o); if n <= 0 { break }; o += n } } } } }
     // 읽기와 실행을 나눠, 허락을 기다리는 동안에도 취소를 받는다
     Thread.detachNewThread {
@@ -270,7 +289,7 @@ func runMCP() -> Never {
             default: reply("error", ["code": -32601, "message": "method not found"] as [String: Any])
             }
         }
-        approver.cancel(); work.sync { Access.sleepAll() }; exit(0)
+        approver.cancel(); work.sync { FrontGuard.drain(); Access.sleepAll() }; exit(0)
     }
-    app.run(); exit(0)
+    withExtendedLifetime((idle, stops)) { app.run() }; exit(0)
 }

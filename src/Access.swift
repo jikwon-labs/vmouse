@@ -15,6 +15,7 @@ enum Access {
     private static let controls: Set = ["AXButton", "AXLink", "AXTextField", "AXTextArea", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXComboBox", "AXMenuItem", "AXMenuButton",
                                         "AXSlider", "AXIncrementor", "AXDisclosureTriangle", "AXColorWell", "AXSwitch", "AXTab", "AXScrollBar", "AXRow", "AXMenuBarItem"]
     private static var cache: [Int: (node: Node, window: UInt32)] = [:], next = 1
+    private static var full: Set<pid_t> = [], fullUntil = Date.distantPast
     private static var woken: Set<pid_t> = [], waited: [UInt32: Int] = [:]
 
     static func get(_ e: AXUIElement, _ a: String) -> CFTypeRef? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v : nil }
@@ -82,7 +83,7 @@ enum Access {
         let kind = chromium(w.pid); if kind != .no { _ = get(app(w.pid), "AXRole") }
         var r = walk(w)
         // Chromium 계열은 누가 물어봐야 웹 정보를 만들기 시작한다. 웹 요소가 아직 없으면 잠깐 기다렸다 다시 읽는다.
-        // Electron 은 따로 요청해야 한다. 창 관리 앱을 깨뜨리는 AXEnhancedUserInterface 는 쓰지 않는다.
+        // Electron 은 따로 요청해야 한다. AXEnhancedUserInterface 는 창 관리 앱을 방해할 수 있어 여기서는 쓰지 않는다.
         func empty() -> Bool { !r.nodes.contains(where: \.web) }
         if kind != .no, w.layer == 0, empty(), waited[w.id, default: 0] < 3 {
             waited[w.id, default: 0] += 1
@@ -90,6 +91,14 @@ enum Access {
                 if i == 2, kind == .electron, woken.insert(w.pid).inserted { AXUIElementSetAttributeValue(app(w.pid), "AXManualAccessibility" as CFString, kCFBooleanTrue) }
                 usleep(300_000); r = walk(w)
             }
+        }
+        // 기본 모드의 Chromium 은 체크박스와 라디오가 켜졌는지 알려 주지 않는다. 그런 칸이 보일 때만 전체 모드를 켠다
+        func unsure() -> Bool { r.nodes.contains { $0.web && $0.visible && $0.value.isEmpty && ["CheckBox", "RadioButton"].contains($0.role) } }
+        if kind == .browser, full.contains(w.pid) || unsure() {
+            let fresh = full.insert(w.pid).inserted
+            if fresh { AXUIElementSetAttributeValue(app(w.pid), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
+            fullUntil = Date().addingTimeInterval(60)
+            for _ in 0..<14 where fresh && unsure() { usleep(200_000); r = walk(w) }
         }
         for n in r.nodes { cache[n.id] = (n, w.id) }
         if cache.count > 20_000 { let old = next - 10_000; cache = cache.filter { $0.key >= old } }
@@ -104,7 +113,12 @@ enum Access {
     }
     /// 켜 둔 설정을 되돌린다.
     static func sleep(_ pid: pid_t) { if woken.remove(pid) != nil { AXUIElementSetAttributeValue(app(pid), "AXManualAccessibility" as CFString, kCFBooleanFalse) } }
-    static func sleepAll() { for p in Array(woken) { sleep(p) } }
+    static func sleepAll() { for p in Array(woken) { sleep(p) }; plain() }
+    /// 전체 모드는 창 관리 앱의 창 이동을 방해할 수 있어 1분 동안 읽지 않으면 끈다.
+    static func plain(ifIdle: Bool = false) {
+        guard !full.isEmpty, !ifIdle || Date() > fullUntil else { return }
+        for p in full { AXUIElementSetAttributeValue(app(p), "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }; full = []
+    }
 
     /// 이름 없는 링크·버튼은 안쪽 글자를 이름으로 쓴다.
     private static func texts(_ e: AXUIElement, _ d: Int = 0) -> String {
@@ -184,14 +198,33 @@ enum Access {
             ?? (n.control && ["TextField", "TextArea", "Slider", "ScrollBar"].contains(n.role) ? nil : [clean(texts(n.el))].first { !$0.isEmpty })
         if let now, String(now.prefix(120)) != n.name { throw VMError("element \(id) changed from \"\(n.name)\" to \"\(now.prefix(60))\"; call read again") }
         if (get(n.el, "AXEnabled") as? NSNumber)?.boolValue == false { throw VMError("element \(id) \"\(n.name)\" is disabled") }
-        let w = try window(wid)
+        var w = try window(wid)
         guard w.onScreen else { throw VMError("the window or menu of element \(id) is closed; call windows again") }
+        // 웹의 선택 상자를 펼치면 항목은 본창의 요소로 읽히지만 화면에는 따로 뜬 메뉴 창이다. 그 창을 눌러야 골라진다
+        if n.role == "MenuItem", w.layer == 0 {
+            let f = frame(of: n.el, in: w), c = CGPoint(x: f.midX, y: f.midY)
+            if !f.isNull, let menu = listWindows().first(where: { $0.pid == w.pid && $0.layer > 0 && $0.frame.contains(c) }) { w = menu }
+        }
         var f = frame(of: n.el, in: w)
+        if w.id != wid { f = frame(of: n.el, in: try window(wid)) }
         if n.visible { let moved = f.intersection(n.frame); if !moved.isNull, moved.width >= 1, moved.height >= 1 { f = moved } }
         else { AXUIElementPerformAction(n.el, "AXScrollToVisible" as CFString); usleep(450_000); f = frame(of: n.el, in: w) }
         let v = f.intersection(w.frame)
         guard !f.isNull, !v.isNull, v.width >= 1, v.height >= 1 else { throw VMError("element \(id) is outside the window; scroll to it first") }
         return Spot(win: w, point: CGPoint(x: v.midX - w.frame.minX, y: v.midY - w.frame.minY), name: n.name, el: n.el)
+    }
+
+    /// 그 자리의 웹 슬라이더.
+    static func slider(at p: CGPoint, in w: Win) -> AXUIElement? {
+        var e = hit(w, p)
+        for _ in 0..<3 { guard let q = e else { return nil }; if get(q, "AXRole") as? String == "AXSlider" { return focus(of: q).web ? q : nil }
+            guard let up = get(q, "AXParent"), CFGetTypeID(up) == AXUIElementGetTypeID() else { return nil }; e = (up as! AXUIElement) }
+        return nil
+    }
+    /// p 를 슬라이더 막대 위로 옮긴 창 안 좌표.
+    static func along(_ e: AXUIElement, _ p: CGPoint, in w: Win) -> CGPoint? {
+        let f = frame(of: e, in: w).offsetBy(dx: -w.frame.minX, dy: -w.frame.minY); guard !f.isNull, f.width >= 2, f.height >= 2 else { return nil }
+        return f.width >= f.height ? CGPoint(x: min(max(p.x, f.minX + 1), f.maxX - 1), y: f.midY) : CGPoint(x: f.midX, y: min(max(p.y, f.minY + 1), f.maxY - 1))
     }
 
     /// 좌표로 누를 때 그 자리에 있는 버튼의 이름. 모르면 nil.

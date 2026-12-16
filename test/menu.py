@@ -17,6 +17,7 @@ try:
             elif how=='번호': tool('click',element=int([l for l in tool('read',window_id=m['window_id']).split('\n') if '"Two"' in l][0].split(']')[0][1:]))
             
             time.sleep(.6); ok=picks()>b; res[how].append('O' if ok else 'X')
+            if not ok: print(how,i,'메뉴 열림' if any(w['layer']>0 for w in wins()) else '메뉴 닫힘','마지막 기록:',[l.strip() for l in open('out/n.log') if 'monitor' not in l][-2:],flush=True)
             if not ok: print(how,i,'메뉴 열림' if any(w['layer']>0 for w in wins()) else '메뉴 닫힘','마지막 기록:',[l.strip() for l in open('out/n.log') if 'monitor' not in l][-2:],'메뉴 자리',m['x'],m['y'],m['width'],m['height'],flush=True)
             if not ok: tool('click',window_id=W,x=400,y=300); time.sleep(.5)
     for k,v in res.items(): print(k,' '.join(v))
