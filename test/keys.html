@@ -1,0 +1,5 @@
+<!doctype html><meta charset=utf8><title>keys-page</title><style>button{width:90px;height:60px;margin:6px;font-size:20px}</style>
+<div id=b></div><p id=o>-</p><script>
+let s='';for(let i=0;i<10;i++){const e=document.createElement('button');e.textContent='키'+i;e.onclick=()=>{s+=i;o.textContent='seq '+s};b.append(e)}
+const c=document.createElement('button');c.textContent='비우기';c.onclick=()=>{s='';o.textContent='seq '};b.append(c)
+</script>

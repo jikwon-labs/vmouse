@@ -228,18 +228,18 @@ private func call(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ approver
         guard !r.isNull, r.width >= 1, r.height >= 1 else { return CGPoint(x: w.frame.width / 2, y: w.frame.height / 2) }
         return CGPoint(x: min(r.maxX - w.frame.minX - min(16, r.width / 2), w.frame.width - 1), y: r.midY - w.frame.minY)
     }
-    func run(_ w: Win, _ p: CGPoint, _ label: String, wait: Double = 150, _ act: (VMouse) throws -> Void) throws {
+    func run(_ w: Win, _ p: CGPoint, _ label: String, wait: Double = 150, fast: Bool = false, _ act: (VMouse) throws -> Void) throws {
         if approver.isCancelled { throw VMError("cancelled") }
         let m = try VMouse(w.id); try m.check(p); m.onMark = ghost.mark
         let g = FrontGuard(target: w.pid); defer { g.finishLater(after: wait); ghost.end() }
-        ghost.begin(label, at: m.screen(p), quick: batch != nil && VMouse.isWarm(w.id)); try act(m)
+        ghost.begin(label, at: m.screen(p), quick: batch != nil && VMouse.isWarm(w.id), fast: fast); try act(m)
     }
     let lag = "The browser reports a slider's value one step late, so read may still show the old one; check with screenshot"
     switch name {
     case "click":
         let n = Int(opt("count") ?? 1), s = try permit(try spot("element")) { try spot("element") }
-        try run(s.win, s.point, b == .right ? "우클릭" : b == .middle ? "가운데 클릭" : n > 1 ? "더블클릭" : "클릭") { m in
-            try m.click(s.point, b, count: n, mods: mods, primer: s.win.layer == 0, quick: batch != nil && VMouse.isWarm(s.win.id)) { try Access.latest(s) }
+        try run(s.win, s.point, b == .right ? "우클릭" : b == .middle ? "가운데 클릭" : n > 1 ? "더블클릭" : "클릭", fast: s.el != nil && !s.web) { m in
+            try m.click(s.point, b, count: n, mods: mods, primer: s.win.layer == 0, quick: batch != nil && VMouse.isWarm(s.win.id), fast: s.el != nil && !s.web) { try Access.latest(s) }
             // 메뉴는 고르면 닫힌다. 아직 열려 있으면 클릭을 놓친 것이라 다시 누른다(하위 메뉴 항목은 다시 눌러도 그대로다)
             guard s.win.layer == 101, b == .left else { return }
             for _ in 0..<2 { usleep(350_000); guard (try? window(s.win.id))?.onScreen == true else { return }; try m.click(s.point, b, mods: mods, primer: false) }
@@ -357,7 +357,7 @@ It cannot hover. If an action has no effect after one retry, say so.
 
 func runMCP() -> Never {
     signal(SIGPIPE, SIG_IGN)
-    let app = NSApplication.shared; app.setActivationPolicy(.accessory)
+    let app = NSApplication.shared; app.setActivationPolicy(.accessory); Sky.watch()
     let ghost = Ghost(), approver = Approver(), work = DispatchQueue(label: "vmouse.work"), lock = NSLock()
     var current = "", dropped: Set<String> = []
     let idle = DispatchSource.makeTimerSource(queue: work); idle.schedule(deadline: .now() + 10, repeating: 10); idle.setEventHandler { Access.plain(ifIdle: true); Sky.rest(after: 60) }; idle.resume()

@@ -196,7 +196,7 @@ enum Access {
         return lines.joined(separator: "\n")
     }
 
-    struct Spot { let win: Win, point: CGPoint, name: String; var el: AXUIElement? = nil, at = CGRect.null }   // at 은 찾았을 때 앱이 알려 준 위치
+    struct Spot { let win: Win, point: CGPoint, name: String; var el: AXUIElement? = nil, at = CGRect.null, web = false }   // at 은 찾았을 때 앱이 알려 준 위치
 
     /// 누르기 직전의 위치. 페이지가 뜨는 중이면 이미지나 광고 때문에 요소가 밀린다. 움직였으면 멈출 때까지 잠깐 기다린다.
     static func latest(_ s: Spot) throws -> CGPoint {
@@ -233,7 +233,7 @@ enum Access {
         if n.web, edge(f) { throw VMError("element \(id) \"\(n.name)\" is scrolled out of view and could not be brought in; scroll to it first") }
         let v = f.intersection(w.frame)
         guard !f.isNull, !v.isNull, v.width >= 1, v.height >= 1 else { throw VMError("element \(id) is outside the window; scroll to it first") }
-        return Spot(win: w, point: CGPoint(x: v.midX - w.frame.minX, y: v.midY - w.frame.minY), name: n.name, el: n.el, at: frame(of: n.el))
+        return Spot(win: w, point: CGPoint(x: v.midX - w.frame.minX, y: v.midY - w.frame.minY), name: n.name, el: n.el, at: frame(of: n.el), web: n.web)
     }
 
     /// 이 앱이 지금 펼쳐 놓은 메뉴.

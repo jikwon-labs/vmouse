@@ -72,7 +72,7 @@ AI 커서는 MCP 로 쓸 때만 보인다. 마지막 동작 뒤 3초쯤 지나�
 
 ## 확인
 
-`./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더), `python3 test/steps.py`(계산기와 어사이드에서 여러 동작을 한 번에).
+`./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더), `python3 test/steps.py`(계산기와 어사이드에서 여러 동작을 한 번에), `python3 test/keys.py`(웹 버튼 20개를 잇달아 20번), `python3 test/first.py`(크롬 창이 비활성이 된 뒤의 첫 클릭).
 `out/vmouse-testing` 은 프로그램 클릭으로도 수락되는 시험용이라 실제로 쓰지 않는다.
 시안은 `design/cursor-options.html`(커서), `design/approve-options.html`(수락/거절, B 로 정함).
 

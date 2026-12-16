@@ -56,6 +56,19 @@ enum Sky {
     }
     static var ready: Bool { postToPid != nil && setInt != nil && setLoc != nil && postRecord != nil && setFront != nil && front() != nil }
 
+    // primer 를 받아 깨어 있는 창. 앱이 앞으로 나오거나 뒤로 가면 처음부터 다시 한다
+    private static var live: [UInt32: pid_t] = [:], lock = NSLock()
+    static func awake(_ id: UInt32) -> Bool { lock.withLock { live[id] != nil } }
+    static func woke(_ id: UInt32, _ pid: pid_t) { lock.withLock { live = live.filter { $0.value != pid }; live[id] = pid } }
+    static func watch() {
+        for n in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didDeactivateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: nil) { e in
+                guard let pid = (e.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
+                lock.withLock { live = live.filter { $0.value != pid } }
+            }
+        }
+    }
+
     private static var used: [UInt32: (pid: pid_t, at: Date)] = [:]
     /// 한동안 쓰지 않은 앱에는 "비활성" 을 알린다. 사용자가 지금 쓰고 있는 앱은 건드리지 않는다.
     static func rest(after s: Double) {
@@ -64,6 +77,7 @@ enum Sky {
     /// 창을 앞으로 올리지 않고 대상 앱에게만 "활성/비활성" 을 알린다. 사용자의 앞 창에는 아무것도 보내지 않는다.
     @discardableResult static func tell(window: UInt32, active: Bool, pid: pid_t = 0) -> Bool {
         used[window] = active ? (pid, Date()) : nil
+        if !active { lock.withLock { live[window] = nil } }
         guard let postRecord, let mainConn, let winOwner, let connPSN else { return false }
         var conn: UInt32 = 0
         guard winOwner(mainConn(), window, &conn) == 0 else { return false }
@@ -191,7 +205,8 @@ final class VMouse {
         set(e, 40, Int64(win.pid)); for f in [51, 91, 92] as [UInt32] { set(e, f, Int64(win.id)) }
         set(e, 58, group)
     }
-    /// 대상 앱이 클릭을 받을 준비를 시킨다. primer 는 Chromium 이 첫 클릭을 사용자 동작으로 인정하게 하는 화면 밖 클릭.
+    /// 대상 앱이 클릭을 받을 준비를 시킨다. 비활성이 된 Chromium 창은 첫 클릭을 삼키므로 화면 밖 클릭(primer)을 대신 삼키게 한다.
+    /// 필요 없을 때 보내면 0.5초 뒤에야 처리되어 다른 클릭의 누름과 뗌 사이에 끼어들고, 그 클릭이 사라진다(실측). 그래서 창이 깨어 있으면 보내지 않는다.
     /// 같은 창을 방금 눌렀으면 이미 준비된 상태라 건너뛴다.
     private static var warm: (id: UInt32, front: pid_t?, at: Date)?
     static func cool() { warm = nil }
@@ -199,28 +214,33 @@ final class VMouse {
         guard let w = warm, w.id == id, Date().timeIntervalSince(w.at) < 0.8 else { return false }
         return w.front == Sky.front()?.pid
     }
-    private func prepare(_ p: CGPoint, primer: Bool, quick: Bool = false) throws {
+    private func prepare(_ p: CGPoint, primer: Bool, quick: Bool = false, fast: Bool = false) throws {
         group += 1
-        if quick { try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(5); return }
+        if quick { try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(fast ? 1 : 5); return }
         Sky.tell(window: win.id, active: true, pid: win.pid); sleep(20)
         try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(5)
-        if primer { try prime() }
+        if primer, Sky.front()?.pid == win.pid || !Sky.awake(win.id) { try prime(); Sky.woke(win.id, win.pid) }
     }
     /// 창 밖(-1,-1) 클릭. 아무것도 누르지 않지만 앱이 이 창을 쓰는 중인 창으로 여기게 한다.
+    private static var primedAt = Date.distantPast
     func prime() throws {
+        Self.primedAt = Date()
         let o = CGPoint(x: -1, y: -1)
         try post(.leftMouseDown, o, phase: 1, subtype: 3); sleep(1)
         try post(.leftMouseUp, o, phase: 2, subtype: 3); sleep(30)
     }
     func move(_ p: CGPoint) throws { try check(p); group += 1; try post(.mouseMoved, p, state: 0, phase: 2) }
+    /// fast 는 일반 앱에서 잇달아 누를 때만 쓴다. 웹에서는 페이지가 따라오지 못해 바로 읽으면 옛 화면이 나온다.
     /// latest 는 누르기 바로 직전의 위치. 준비하는 동안 요소가 밀렸을 수 있다.
-    func click(_ q: CGPoint, _ b: Button = .left, count: Int = 1, mods: CGEventFlags = [], primer: Bool, quick: Bool = false, latest: (() throws -> CGPoint)? = nil) throws {
-        try check(q); try prepare(q, primer: primer, quick: quick)
+    func click(_ q: CGPoint, _ b: Button = .left, count: Int = 1, mods: CGEventFlags = [], primer: Bool, quick: Bool = false, fast: Bool = false, latest: (() throws -> CGPoint)? = nil) throws {
+        try check(q); try prepare(q, primer: primer, quick: quick, fast: fast)
         let p = try latest?() ?? q
         if p != q { try check(p); try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(5) }
+        let late = Date().timeIntervalSince(Self.primedAt)   // 늦게 처리되는 primer 가 지나갈 때까지 누르지 않는다
+        if !fast, late > 0.44, late < 0.55 { sleep((0.55 - late) * 1000) }
         for i in 1...max(1, min(count, 3)) {
-            try post(b.down, p, b, state: Int64(i), mods: mods); sleep(20)
-            try post(b.up, p, b, state: Int64(i), mods: mods); sleep(quick ? 10 : 20)
+            try post(b.down, p, b, state: Int64(i), mods: mods); sleep(quick && fast ? 5 : 20)
+            try post(b.up, p, b, state: Int64(i), mods: mods); sleep(quick ? (fast ? 1 : 10) : 20)
         }
         Self.warm = (win.id, Sky.front()?.pid, Date())
     }
