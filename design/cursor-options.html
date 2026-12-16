@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>가상 마우스 커서 시안</title>
+<meta name="claude:search" content="AI가 쓰는 가상 마우스 커서의 모양을 고르는 시안 비교 페이지. 이름표 화살표, 다듬은 화살표, 조준 링, 현재 모양을 실제 크기로 움직여 보며 색, 크기, 바탕을 바꿔 본다. 하늘색 바탕 위 흰 시험 창에서 커서가 클릭, 드래그, 스크롤을 시연한다. 스크롤 방향 표시와 드래그 점선도 켜고 끌 수 있다. AI cursor design options.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#11171b);--ink:light-dark(#12181c,#eef3f5);--dim:light-dark(#4d585f,#a9b6bd);--line:light-dark(#cfd6da,#36424a);--desk:light-dark(#8fcbe8,#1d4c63);--c:#0a5fe0}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR","Apple SD Gothic Neo",sans-serif;overflow-x:clip;word-break:keep-all}
+.in{max-width:1080px;margin:auto;padding-inline:20px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.1;margin:32px 0 8px;text-wrap:balance}h2{font-size:26px;line-height:1.2;margin:0 0 6px}
+p{margin:0;max-width:62ch;color:var(--dim)}
+button{font:inherit;color:inherit;cursor:pointer}:focus-visible{outline:3px solid var(--c);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}
+.seg{display:flex;flex-wrap:wrap;gap:6px;border:0;margin:0;padding:0}
+.seg button{min-height:44px;padding:0 14px;border:1.5px solid var(--line);background:var(--bg);border-radius:8px}
+.seg button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg);font-weight:600}
+#color button{width:44px;padding:0;background:var(--s)!important;border:4px solid var(--bg);box-shadow:0 0 0 1.5px var(--line)}#color button[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
+#pick{margin:20px 0 18px}#pick button{font-weight:600}
+#desk{background:var(--desk);padding-block:30px}
+#win{position:relative;background:#fff;color:#12181c;border-radius:12px;height:370px;max-width:860px;margin:auto;overflow:hidden;border:1px solid #0003;user-select:none}
+#win.dark{background:#1b1f23;color:#eef3f5}
+#win.busy{background:conic-gradient(from 40deg at 30% 40%,#f2b632,#d8432f,#12324a,#2f8f83,#f3e6c8,#f2b632);color:#12181c}
+#win>*{position:absolute}
+#b1{left:5%;top:34px;min-height:42px;padding:0 22px;border-radius:8px;border:1px solid #8a959c;background:#f1f3f4;color:#12181c}#b1.on{background:#12181c;color:#fff}
+#word{left:5%;top:104px;padding:2px 6px;font-size:18px}#word.on{background:#ffe27a;color:#12181c}
+#menu{left:5%;top:162px;width:150px;padding:6px;border-radius:8px;background:#fff;color:#12181c;border:1px solid #8a959c;visibility:hidden}#menu.on{visibility:visible}#menu div{padding:4px 10px;border-radius:5px}#menu .h{background:#12181c;color:#fff}
+#drop{right:5%;top:34px;width:34%;height:118px;border:2px dashed #7a868d;border-radius:10px;display:grid;place-items:end center;padding:6px;font-size:14px;background:#ffffffd9;color:#12181c}
+#box{left:42%;top:56px;width:52px;height:52px;border-radius:8px;background:#e0a21b}
+#list{right:5%;top:184px;width:50%;height:150px;overflow:hidden;border:1px solid #8a959c;border-radius:8px;background:#fff;color:#12181c}#list div{padding:9px 14px;border-bottom:1px solid #dfe4e7}
+#cur,#trail{left:0;top:0;pointer-events:none}#trail{width:100%;height:100%}
+#cur{z-index:3;will-change:transform}
+.cursor{display:block;overflow:visible}.press{transition:transform .09s}
+.side{position:absolute;width:max-content;display:flex;align-items:center;gap:4px}.tag{display:flex}.tag svg{display:block;overflow:visible}
+.side *{flex:none}.wheel{display:none}.scrolling .wheel{display:block}.wheel svg{display:block;overflow:visible}.wheel.up svg{transform:scaleY(-1)}
+.wheel path{animation:roll .6s linear infinite}@keyframes roll{0%{transform:translateY(-5px);opacity:0}35%,65%{opacity:1}100%{transform:translateY(5px);opacity:0}}
+.play{margin-top:16px;justify-content:center}.play .seg{justify-content:center}
+.opts{padding-block:24px;border-bottom:1px solid var(--line)}.opts span{font-weight:600}
+#say{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:18px}#say output{font-weight:600}#copy{min-height:44px;padding:0 16px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);font-weight:600}
+#cmp{padding-block:44px 56px}
+.o{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px 32px;align-items:center;padding-block:26px;border-top:1px solid var(--line)}.o:first-of-type{margin-top:20px}
+.o h3{font-size:20px;margin:0 0 4px}.o ul{margin:8px 0 0;padding-left:20px}.o li{margin:2px 0}
+.sw{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);height:170px;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.sw>div{position:relative;display:grid;place-items:center;background:#fff}.sw>div:nth-child(2){background:#eceff1}.sw>div:nth-child(3){background:#1b1f23}
+.sw i{position:relative;display:block;font-style:normal}
+@media(max-width:700px){.o{grid-template-columns:minmax(0,1fr)}.sw{order:-1}#win{height:400px}#drop{width:40%}#box{left:40%;width:40px;height:40px}#list{width:54%}}
+@media(prefers-reduced-motion:reduce){.press{transition:none}.wheel path{animation:none}}
+</style></head><body>
+<header class="in"><h1>AI가 쓰는 커서, 어떤 모양으로 할까요</h1>
+<p>창 안의 컬러 커서는 AI가 움직입니다. 그동안 내 마우스를 움직여 보면 둘이 얼마나 잘 구분되는지 바로 보입니다.</p>
+<div class="seg" id="pick" role="group" aria-label="시안"></div></header>
+<section id="desk"><div class="in"><div id="win">
+<button id="b1" tabindex="-1">저장</button><div id="word">더블클릭할 단어</div><div id="menu"><div>열기</div><div>복제</div><div>이름 바꾸기</div></div>
+<div id="drop">여기로 끌기</div><div id="box"></div><div id="list"></div><svg id="trail"></svg><div id="cur"></div></div>
+<div class="row play"><div class="seg" id="act" role="group" aria-label="동작 보기"></div></div></div></section>
+<section class="in opts"><div class="row"><span>색</span><div class="seg" id="color" role="group" aria-label="색"></div><span>크기</span><div class="seg" id="size" role="group" aria-label="크기"></div><span>바탕</span><div class="seg" id="ground" role="group" aria-label="바탕"></div><span>드래그 자국</span><div class="seg" id="line" role="group" aria-label="드래그 자국"></div></div>
+<div id="say"><output id="out"></output><button id="copy">고른 조합 복사</button></div></section>
+<section class="in" id="cmp"><h2>추천은 이름표 화살표입니다</h2><p>누가 움직이는 커서인지, 지금 무엇을 하는지가 글자로 보입니다. 왼쪽은 확대한 모습, 오른쪽 둘은 실제 크기입니다.</p><div id="os"></div></section>
+<script>
+{
+const $=s=>document.querySelector(s),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const O={
+ tag:{n:'이름표 화살표',d:'꼬리가 없는 둥근 화살표에 이름표를 붙입니다. 동작할 때 글자가 바뀌고, 스크롤하면 옆에 방향 표시가 붙습니다.',l:['내 커서와 헷갈릴 일이 가장 적음','이름표가 주변 글자를 조금 가림']},
+ arrow:{n:'다듬은 화살표',d:'익숙한 마우스 모양에 색과 굵은 흰 테두리를 줬습니다.',l:['화면을 가장 적게 가림','모양이 내 커서와 같아 색으로만 구분됨']},
+ ring:{n:'조준 링',d:'화살표 대신 누를 자리를 감싸는 링입니다. 누르면 링이 조여듭니다.',l:['누르는 지점이 정확히 보임','마우스라는 느낌은 약함']},
+ now:{n:'지금 모양',d:'시험용으로 급히 그린 주황 화살표입니다.',l:['클릭해도 아무 표시가 없음','모서리가 날카롭고 작아서 눈에 덜 띔']}};
+const C={파랑:'#0a5fe0',분홍:'#cf1f6b',초록:'#0b7a43',검정:'#12181c'},Z={작게:24,보통:30,크게:40},G={흰색:'',어두움:'dark',복잡함:'busy'};
+const A={click:'클릭',dbl:'더블클릭',right:'우클릭',drag:'드래그',scroll:'스크롤'};
+const S={pick:'tag',color:'파랑',size:'보통',ground:'흰색',line:'점선'};
+// 좌표계 32x32. hot = 실제로 눌리는 점
+const art={
+ tag:['M3 3 27 12.2 16.2 16.2 12.2 27Z',[2,2]],
+ arrow:['M4 3V23.5L9.2 18.8 12.8 26.8 16.6 25.1 13 17.2 20 16.6Z',[3,1.5]],
+ now:['M2 2V22L7 17 11 25 14 23 10.5 15.5H17Z',[2,2]],ring:['',[16,16]]};
+const svg=(k,z,c)=>{const p=art[k][0];return `<svg class="cursor" width="${z}" height="${z}" viewBox="0 0 32 32" aria-hidden="true">`+(k=='ring'
+ ?`<circle cx="16" cy="16" r="11" fill="none" stroke="#fff" stroke-width="6.5"/><circle class="r" cx="16" cy="16" r="11" fill="none" stroke="${c}" stroke-width="3.5"/><circle cx="16" cy="16" r="3.6" fill="${c}" stroke="#fff" stroke-width="1.5"/>`
+ :k=='now'?`<path d="${p}" fill="#ff8d28" stroke="#fff" stroke-width="1.5"/>`
+ :`<path d="${p}" fill="none" stroke="#12181c55" stroke-width="7" stroke-linejoin="round"/><path d="${p}" fill="${c}" stroke="#fff" stroke-width="5.4" stroke-linejoin="round" paint-order="stroke"/><path d="${p}" fill="${c}" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/>`)+'</svg>'};
+// 글자의 실제 잉크 영역을 재서 이름표 한가운데에 놓는다(글꼴 기본 여백에 맡기면 위아래·좌우가 어긋난다)
+const pen=document.createElement('canvas').getContext('2d');
+const tagSvg=(t,z,c)=>{const f=Math.max(12,Math.round(z*.43)),font=`600 ${f}px "IBM Plex Sans KR","Apple SD Gothic Neo",sans-serif`;pen.font=font;const m=pen.measureText(t),
+ ink=m.actualBoundingBoxRight+m.actualBoundingBoxLeft,tall=m.actualBoundingBoxAscent+m.actualBoundingBoxDescent,pad=Math.round(f*.5),h=Math.round(f*1.6),w=Math.ceil(ink)+pad*2;
+ return `<svg width="${w}" height="${h}" aria-hidden="true"><rect width="${w}" height="${h}" rx="${h*.32}" fill="${c}" stroke="#fff" stroke-width="1.5" paint-order="stroke"/><text x="${(w-ink)/2+m.actualBoundingBoxLeft}" y="${(h-tall)/2+m.actualBoundingBoxAscent}" fill="#fff" style='font:${font}'>${t}</text></svg>`};
+// 스크롤 표시: 휠 모양 캡슐 안에서 화살표가 스크롤 방향으로 흐른다
+const wheel=(z,c)=>{const h=Math.round(z*1.05),w=Math.round(h*.62);return `<span class="wheel"><svg width="${w}" height="${h}" viewBox="0 0 18 29" aria-hidden="true"><rect x="1" y="1" width="16" height="27" rx="8" fill="${c}" stroke="#fff" stroke-width="1.6"/><path d="M5.2 12.4 9 16.2 12.8 12.4" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`};
+const full=(k,z,c,t='AI')=>`<div class="press" style="transform-origin:${art[k][1].map(v=>v/32*100+'%').join(' ')}">${svg(k,z,c)}</div>`+(k=='now'?'':`<span class="side" style="left:${Math.round(z*(k=='tag'?.72:1))}px;top:${Math.round(z*(k=='tag'?.8:.1))}px">${k=='tag'?`<span class="tag">${tagSvg(t,z,c)}</span>`:''}${wheel(z,c)}</span>`);
+let pos=null,run=0,frame=0;
+const cur=$('#cur'),win=$('#win'),trail=$('#trail');
+const z=()=>S.pick=='now'?28:Z[S.size],col=()=>C[S.color];
+const put=()=>{const h=art[S.pick][1];cur.style.transform=`translate(${pos.x-h[0]/32*z()}px,${pos.y-h[1]/32*z()}px)`};
+const at=(s,fx=.5,fy=.5)=>{const a=$(s).getBoundingClientRect(),w=win.getBoundingClientRect();return{x:a.left-w.left+a.width*fx,y:a.top-w.top+a.height*fy}};
+const wait=ms=>new Promise(r=>setTimeout(r,still?Math.min(ms,250):ms));
+const go=(q,id,each=()=>{},ms=620)=>new Promise(done=>{const a={...pos},t0=performance.now(),bend=Math.hypot(q.x-a.x,q.y-a.y)*.08;
+ const f=t=>{if(id!=run)return done();const k=still?1:Math.min(1,(t-t0)/ms),e=k<.5?4*k*k*k:1-((-2*k+2)**3)/2;
+ pos={x:a.x+(q.x-a.x)*e,y:a.y+(q.y-a.y)*e-Math.sin(Math.PI*e)*bend};put();each(pos);k<1?frame=requestAnimationFrame(f):done()};frame=requestAnimationFrame(f)});
+const label=t=>{const e=cur.querySelector('.tag');if(e)e.innerHTML=tagSvg(t,z(),col());cur.classList.toggle('scrolling',t=='스크롤')};
+const down=on=>{const p=cur.querySelector('.press');if(S.pick!='now')p.style.transform=on?`scale(${S.pick=='ring'?.68:.84})`:''};
+const pulse=half=>{if(S.pick=='now'||S.pick=='ring'&&!half)return;const r=z()*.62;const g=document.createElementNS('http://www.w3.org/2000/svg','g');
+ g.innerHTML=['#fff',col()].map((c,i)=>half?`<path d="M${pos.x} ${pos.y-r}A${r} ${r} 0 0 1 ${pos.x} ${pos.y+r}" fill="none" stroke="${c}" stroke-width="${i?4:7}"/>`:`<circle cx="${pos.x}" cy="${pos.y}" r="${r}" fill="none" stroke="${c}" stroke-width="${i?3:6}"/>`).join('');
+ trail.append(g);const a=g.animate([{opacity:1},{opacity:1,offset:.5},{opacity:0}],{duration:520});a.onfinish=()=>g.remove()};
+const press=async(id,half)=>{down(1);pulse(half);await wait(130);if(id==run)down(0)};
+const reset=()=>{document.querySelectorAll('#win .on,#win .h').forEach(e=>e.classList.remove('on','h'));$('#box').style.transform='';$('#list').scrollTop=0;trail.innerHTML=''};
+const acts={
+ async click(id){await go(at('#b1'),id);label('클릭');await press(id);if(id!=run)return;$('#b1').classList.add('on');await wait(600)},
+ async dbl(id){await go(at('#word'),id);label('더블클릭');await press(id);await wait(90);if(id!=run)return;await press(id);$('#word').classList.add('on');await wait(600)},
+ async right(id){await go(at('#word',.12,1.6),id);label('우클릭');await press(id,1);if(id!=run)return;$('#menu').classList.add('on');await wait(450);if(id!=run)return;await go(at('#menu',.5,.5),id,()=>{},420);if(id!=run)return;$('#menu').children[1].classList.add('h');await wait(350);label('클릭');await press(id);if(id!=run)return;await wait(250);$('#menu').classList.remove('on')},
+ async drag(id){await go(at('#box'),id);if(id!=run)return;label('드래그');down(1);const a={...pos};let ln;if(S.pick!='now'&&S.line=='점선'){ln=document.createElementNS('http://www.w3.org/2000/svg','path');ln.setAttribute('fill','none');ln.setAttribute('stroke',col());ln.setAttribute('stroke-width','3');ln.setAttribute('stroke-dasharray','2 7');ln.setAttribute('stroke-linecap','round');trail.append(ln)}
+  let d=`M${a.x} ${a.y}`;await go(at('#drop',.5,.42),id,p=>{$('#box').style.transform=`translate(${p.x-a.x}px,${p.y-a.y}px)`;d+=`L${p.x} ${p.y}`;ln&&ln.setAttribute('d',d)},900);if(id!=run)return;down(0);await wait(500);ln&&ln.remove()},
+ async scroll(id){await go(at('#list',.45,.5),id);if(id!=run)return;label('스크롤');const l=$('#list'),n=still?1:75;for(const d of [1,-1]){const w=cur.querySelector('.wheel');if(w)w.classList.toggle('up',d<0);for(let i=1;i<=n&&id==run;i++){l.scrollTop=d>0?200*i/n:200-200*i/n;await wait(16)}await wait(250);if(id!=run)return}}};
+const play=async list=>{const id=++run;cancelAnimationFrame(frame);reset();down(0);label('AI');for(const k of list){if(id!=run)return;await acts[k](id);if(id!=run)return;label('AI');await wait(250)}};
+const draw=()=>{cur.innerHTML=full(S.pick,z(),col());win.className=G[S.ground];put();
+ for(const k of ['pick','color','size','ground','line'])for(const b of $('#'+k).children){b.setAttribute('aria-pressed',b.dataset.v==S[k]);b.disabled=false}
+ $('#out').textContent=S.pick=='now'?'지금 모양 그대로':`${O[S.pick].n}, ${S.color}, ${S.size}, 드래그 자국 ${S.line}`;
+ $('#os').innerHTML=Object.entries(O).map(([k,o])=>`<div class="o"><div><h3>${o.n}</h3><p>${o.d}</p><ul>${o.l.map(x=>`<li>${x}</li>`).join('')}</ul></div><div class="sw">${[k=='tag'?76:96,0,0].map(b=>`<div><i style="${k=='tag'?`margin:-${(b||Z[S.size])*.45}px 0 0 -${(b||Z[S.size])*.6}px`:''}">${full(k,b||(k=='now'?28:Z[S.size]),col())}</i></div>`).join('')}</div></div>`).join('')};
+const seg=(k,list,txt)=>{$('#'+k).innerHTML=list.map(v=>`<button data-v="${v}" ${k=='color'?`style="--s:${C[v]}" aria-label="${v}"`:''}>${txt(v)}</button>`).join('');$('#'+k).onclick=e=>{const b=e.target.closest('button');if(!b)return;S[k]=b.dataset.v;draw();play(k=='pick'?Object.keys(A):[k=='line'?'drag':'click'])}};
+$('#list').innerHTML=['시안 검토','회의록 정리','영수증 올리기','일정 확인','사진 고르기','메일 답장','파일 이름 정리','백업 확인','주간 보고','장비 점검'].map(t=>`<div>${t}</div>`).join('');
+seg('pick',Object.keys(O),v=>O[v].n);seg('color',Object.keys(C),()=>'');seg('size',Object.keys(Z),v=>v);seg('ground',Object.keys(G),v=>v);seg('line',['점선','없음'],v=>v);
+$('#act').innerHTML=Object.entries(A).map(([k,n])=>`<button data-v="${k}">${n}</button>`).join('')+'<button data-v="all">전체 보기</button>';
+$('#act').onclick=e=>{const v=e.target.dataset.v;if(v)play(v=='all'?Object.keys(A):[v])};
+$('#copy').onclick=async e=>{const b=e.target;try{await navigator.clipboard.writeText('가상 마우스 커서: '+$('#out').textContent);b.textContent='복사했습니다'}catch{b.textContent='복사가 막혀 있어 직접 적어 주세요'}setTimeout(()=>b.textContent='고른 조합 복사',1800)};
+pos={x:win.clientWidth*.36,y:win.clientHeight*.5};draw();document.fonts.ready.then(draw);if(!still)play(Object.keys(A));
+}
+</script></body></html>

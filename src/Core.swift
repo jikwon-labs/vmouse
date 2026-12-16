@@ -1,0 +1,219 @@
+// 가상 마우스 핵심부. 시스템 공용 커서(HID 입력 줄기)를 거치지 않고 창 하나에만 마우스 이벤트를 보낸다.
+// 이벤트 구성은 공개 구현 trycua/cua(MIT)의 cua-driver 를 참고했다.
+import Cocoa
+import ApplicationServices
+
+struct VMError: Error, CustomStringConvertible { let description: String; init(_ s: String) { description = s } }
+
+let debug = ProcessInfo.processInfo.environment["VMOUSE_DEBUG"] != nil
+
+enum Sky {
+    static let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
+    static func sym<T>(_ name: String, _ type: T.Type) -> T? {
+        guard let p = dlsym(handle, name) else { return nil }
+        return unsafeBitCast(p, to: type)
+    }
+    typealias PostToPid = @convention(c) (pid_t, CGEvent) -> Void
+    typealias SetInt = @convention(c) (CGEvent, UInt32, Int64) -> Void
+    typealias SetLoc = @convention(c) (CGEvent, CGPoint) -> Void
+    typealias PostRecord = @convention(c) (UnsafeRawPointer, UnsafePointer<UInt8>) -> Int32
+    typealias MainConn = @convention(c) () -> UInt32
+    typealias WinOwner = @convention(c) (UInt32, UInt32, UnsafeMutablePointer<UInt32>) -> Int32
+    typealias ConnPSN = @convention(c) (UInt32, UnsafeMutableRawPointer) -> Int32
+    static let postToPid = sym("SLEventPostToPid", PostToPid.self)
+    static let setInt = sym("SLEventSetIntegerValueField", SetInt.self)
+    static let setLoc = sym("CGEventSetWindowLocation", SetLoc.self)
+    static let postRecord = sym("SLPSPostEventRecordTo", PostRecord.self)
+    static let mainConn = sym("SLSMainConnectionID", MainConn.self)
+    static let winOwner = sym("SLSGetWindowOwner", WinOwner.self)
+    static let connPSN = sym("SLSGetConnectionPSN", ConnPSN.self)
+    typealias FrontPSN = @convention(c) (UnsafeMutableRawPointer) -> Int32
+    typealias SetFront = @convention(c) (UnsafeRawPointer, UInt32, UInt32) -> Int32
+    typealias PSNPid = @convention(c) (UnsafeRawPointer, UnsafeMutablePointer<pid_t>) -> Int32
+    static let frontPSN = sym("_SLPSGetFrontProcess", FrontPSN.self)
+    static let setFront = sym("SLPSSetFrontProcessWithOptions", SetFront.self) ?? sym("_SLPSSetFrontProcessWithOptions", SetFront.self)
+    static let psnPid: PSNPid? = dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "GetProcessPID").map { unsafeBitCast($0, to: PSNPid.self) }
+    static func front() -> (psn: [UInt8], pid: pid_t)? {
+        guard let frontPSN, let psnPid else { return nil }
+        var psn = [UInt8](repeating: 0, count: 8), pid: pid_t = 0
+        return frontPSN(&psn) == 0 && psnPid(psn, &pid) == 0 ? (psn, pid) : nil
+    }
+    /// 창 하나를 그 앱 안에서 키 창으로 만드는 기록 쌍.
+    static func makeKey(psn: [UInt8], window: UInt32) {
+        guard let postRecord else { return }
+        for kind in [1, 2] as [UInt8] {
+            var rec = [UInt8](repeating: 0, count: 0xF8)
+            rec[0x04] = 0xF8; rec[0x08] = kind; rec[0x3A] = 0x10
+            for i in 0x20..<0x30 { rec[i] = 0xFF }
+            withUnsafeBytes(of: window.littleEndian) { for i in 0..<4 { rec[0x3C + i] = $0[i] } }
+            _ = postRecord(psn, rec)
+        }
+    }
+    static func psn(window: UInt32) -> [UInt8]? {
+        guard let mainConn, let winOwner, let connPSN else { return nil }
+        var conn: UInt32 = 0, psn = [UInt8](repeating: 0, count: 8)
+        return winOwner(mainConn(), window, &conn) == 0 && connPSN(conn, &psn) == 0 ? psn : nil
+    }
+    static var ready: Bool { postToPid != nil && setInt != nil && setLoc != nil && postRecord != nil && setFront != nil && front() != nil }
+
+    /// 창을 앞으로 올리지 않고 대상 앱에게만 "활성/비활성" 을 알린다. 사용자의 앞 창에는 아무것도 보내지 않는다.
+    @discardableResult static func tell(window: UInt32, active: Bool) -> Bool {
+        guard let postRecord, let mainConn, let winOwner, let connPSN else { return false }
+        var conn: UInt32 = 0
+        guard winOwner(mainConn(), window, &conn) == 0 else { return false }
+        var psn = [UInt8](repeating: 0, count: 8)
+        guard connPSN(conn, &psn) == 0 else { return false }
+        var rec = [UInt8](repeating: 0, count: 0xF8)
+        rec[0x04] = 0xF8; rec[0x08] = 0x0D
+        withUnsafeBytes(of: window.littleEndian) { for i in 0..<4 { rec[0x3C + i] = $0[i] } }
+        rec[0x8A] = active ? 1 : 2
+        return postRecord(psn, rec) == 0
+    }
+}
+
+struct Win { let id: UInt32, pid: pid_t, app: String, title: String, frame: CGRect, layer: Int, onScreen: Bool
+    var json: [String: Any] { ["window_id": id, "pid": pid, "app": app, "title": title, "layer": layer, "on_screen": onScreen,
+        "x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height] } }
+
+func listWindows(all: Bool = false) -> [Win] {
+    let opt: CGWindowListOption = all ? [.optionAll] : [.optionOnScreenOnly]
+    let raw = CGWindowListCopyWindowInfo(opt, kCGNullWindowID) as? [[String: Any]] ?? []
+    return raw.compactMap { d in
+        guard let id = d[kCGWindowNumber as String] as? UInt32, let pid = d[kCGWindowOwnerPID as String] as? pid_t,
+              let b = d[kCGWindowBounds as String] as? NSDictionary, let f = CGRect(dictionaryRepresentation: b) else { return nil }
+        return Win(id: id, pid: pid, app: d[kCGWindowOwnerName as String] as? String ?? "", title: d[kCGWindowName as String] as? String ?? "",
+                   frame: f, layer: d[kCGWindowLayer as String] as? Int ?? 0, onScreen: d[kCGWindowIsOnscreen as String] as? Bool ?? false)
+    }
+}
+func window(_ id: UInt32) throws -> Win {
+    guard let w = listWindows(all: true).first(where: { $0.id == id }) else { throw VMError("창 \(id) 없음") }
+    return w
+}
+
+enum Button: String { case left, right, middle
+    var cg: CGMouseButton { self == .left ? .left : self == .right ? .right : .center }
+    var down: CGEventType { self == .left ? .leftMouseDown : self == .right ? .rightMouseDown : .otherMouseDown }
+    var up: CGEventType { self == .left ? .leftMouseUp : self == .right ? .rightMouseUp : .otherMouseUp }
+    var drag: CGEventType { self == .left ? .leftMouseDragged : self == .right ? .rightMouseDragged : .otherMouseDragged }
+}
+func flags(_ mods: [String]) throws -> CGEventFlags {
+    var f: CGEventFlags = []
+    for m in mods { switch m.lowercased() {
+        case "cmd", "command": f.insert(.maskCommand); case "shift": f.insert(.maskShift)
+        case "alt", "option": f.insert(.maskAlternate); case "ctrl", "control": f.insert(.maskControl)
+        default: throw VMError("모르는 보조키 \(m)") } }
+    return f
+}
+
+/// 동작 도중 대상 앱이 스스로 맨 앞으로 나오면(드래그앤드롭을 놓을 때 등) 사용자가 쓰던 창으로 곧바로 되돌린다.
+/// 그 순간 사용자가 직접 클릭이나 키 입력을 했으면 사용자의 전환으로 보고 건드리지 않는다.
+final class FrontGuard {
+    private let before = Sky.front(), target: pid_t, window: UInt32?
+    private var running = true; private(set) var restored = 0
+    private let done = DispatchSemaphore(value: 0)
+    init(target: pid_t) {
+        self.target = target
+        if debug { print("guard before=\(before?.pid ?? -1) target=\(target) t=\(Date().timeIntervalSince1970)") }
+        let pid = before?.pid
+        window = listWindows().first { $0.pid == pid && $0.layer == 0 }?.id
+        guard let before, before.pid != target else { done.signal(); return }
+        Thread.detachNewThread { [self] in
+            while running {
+                if let now = Sky.front(), now.pid == target, !humanActed() {
+                    if debug { print("guard hit t=\(Date().timeIntervalSince1970) win=\(window ?? 0)") }
+                    _ = Sky.setFront?(before.psn, window ?? 0, 0x200)
+                    if let window { Sky.makeKey(psn: before.psn, window: window) }
+                    restored += 1; usleep(30_000)
+                }
+                usleep(4_000)
+            }
+            done.signal()
+        }
+    }
+    private func humanActed() -> Bool {
+        [CGEventType.leftMouseDown, .keyDown].contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < 0.4 }
+    }
+    func finish(after ms: Double) { usleep(useconds_t(ms * 1000)); running = false; done.wait(); if debug { print("guard end front=\(Sky.front()?.pid ?? -1) t=\(Date().timeIntervalSince1970)") } }
+}
+
+/// 창 하나를 겨냥하는 마우스. 좌표는 모두 창 왼쪽 위 기준 포인트(shot 이미지의 픽셀과 1:1).
+final class VMouse {
+    let win: Win
+    private let src = CGEventSource(stateID: .privateState)
+    private var group = Int64(DispatchTime.now().uptimeNanoseconds & 0x3fffffff)
+    var onMark: ((Mark) -> Void)?   // AI 커서 표시용(화면 좌표)
+    func screen(_ p: CGPoint) -> CGPoint { CGPoint(x: win.frame.minX + p.x, y: win.frame.minY + p.y) }
+
+    init(_ id: UInt32) throws {
+        guard Sky.ready else { throw VMError("이 macOS 에서 필요한 시스템 함수를 찾지 못했습니다") }
+        guard CGPreflightPostEventAccess() else { throw VMError("손쉬운 사용 권한이 필요합니다") }
+        win = try window(id)
+    }
+    private func sleep(_ ms: Double) { usleep(useconds_t(ms * 1000)) }
+    func check(_ p: CGPoint) throws {
+        guard p.x >= 0, p.y >= 0, p.x < win.frame.width, p.y < win.frame.height else {
+            throw VMError("좌표 (\(p.x), \(p.y)) 가 창 크기 \(win.frame.width)x\(win.frame.height) 밖입니다") }
+    }
+    private func post(_ type: CGEventType, _ p: CGPoint, _ b: Button = .left, state: Int64 = 1, phase: Int64 = 3, subtype: Int64 = 0, mods: CGEventFlags = []) throws {
+        let off = p.x < 0
+        let screen = off ? p : CGPoint(x: win.frame.minX + p.x, y: win.frame.minY + p.y)
+        guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: screen, mouseButton: b.cg) else { throw VMError("이벤트 생성 실패") }
+        let set = Sky.setInt!
+        set(e, 0, phase); set(e, 1, state)
+        set(e, 3, type == .mouseMoved ? 0 : Int64(b.cg.rawValue)); set(e, 7, subtype)
+        route(e)
+        Sky.setLoc!(e, p)
+        e.flags = mods
+        Sky.postToPid!(win.pid, e)
+        if !off { onMark?(type == b.down ? .down(b) : type == b.up ? .up : .move(screen)) }
+    }
+    private func route(_ e: CGEvent) {
+        let set = Sky.setInt!
+        set(e, 40, Int64(win.pid)); for f in [51, 91, 92] as [UInt32] { set(e, f, Int64(win.id)) }
+        set(e, 58, group)
+    }
+    /// 대상 앱이 클릭을 받을 준비를 시킨다. primer 는 Chromium 이 첫 클릭을 사용자 동작으로 인정하게 하는 화면 밖 클릭.
+    private func prepare(_ p: CGPoint, primer: Bool) throws {
+        group += 1
+        Sky.tell(window: win.id, active: true); sleep(50)
+        try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(15)
+        if primer {
+            let o = CGPoint(x: -1, y: -1)
+            try post(.leftMouseDown, o, phase: 1, subtype: 3); sleep(1)
+            try post(.leftMouseUp, o, phase: 2, subtype: 3); sleep(100)
+        }
+    }
+    func move(_ p: CGPoint) throws { try check(p); group += 1; try post(.mouseMoved, p, state: 0, phase: 2) }
+    func click(_ p: CGPoint, _ b: Button = .left, count: Int = 1, mods: CGEventFlags = [], primer: Bool) throws {
+        try check(p); try prepare(p, primer: primer)
+        for i in 1...max(1, min(count, 3)) {
+            try post(b.down, p, b, state: Int64(i), mods: mods); sleep(30)
+            try post(b.up, p, b, state: Int64(i), mods: mods); sleep(60)
+        }
+    }
+    func drag(_ path: [CGPoint], _ b: Button = .left, ms: Double = 400, mods: CGEventFlags = [], primer: Bool) throws {
+        guard path.count >= 2 else { throw VMError("드래그는 점이 둘 이상 필요합니다") }
+        try path.forEach(check); try prepare(path[0], primer: primer)
+        try post(b.down, path[0], b, mods: mods); sleep(40)
+        let steps = 20
+        for (a, z) in zip(path, path.dropFirst()) { for i in 1...steps {
+            let t = Double(i) / Double(steps)
+            try post(b.drag, CGPoint(x: a.x + (z.x - a.x) * t, y: a.y + (z.y - a.y) * t), b, mods: mods)
+            sleep(ms / Double(steps * (path.count - 1)))
+        } }
+        sleep(50); try post(b.up, path.last!, b, mods: mods)
+    }
+    func scroll(_ p: CGPoint, dx: Int32, dy: Int32, mods: CGEventFlags = []) throws {
+        try check(p); group += 1
+        try post(.mouseMoved, p, state: 0, phase: 2); sleep(15)
+        var y = dy, x = dx
+        while y != 0 || x != 0 {
+            let sy = max(-60, min(60, y)), sx = max(-60, min(60, x)); y -= sy; x -= sx
+            guard let e = CGEvent(scrollWheelEvent2Source: src, units: .pixel, wheelCount: 2, wheel1: sy, wheel2: sx, wheel3: 0) else { throw VMError("스크롤 이벤트 생성 실패") }
+            e.location = CGPoint(x: win.frame.minX + p.x, y: win.frame.minY + p.y)
+            route(e); Sky.setLoc!(e, p); e.flags = mods
+            Sky.postToPid!(win.pid, e); if sy != 0 { onMark?(.scroll(screen(p), up: sy > 0)) }; sleep(16)
+        }
+    }
+    func release() { Sky.tell(window: win.id, active: false) }
+}

@@ -1,0 +1,33 @@
+// 시험 창: 받은 마우스 이벤트를 모두 기록한다. 항상 다른 창들 뒤에 깔린다.
+import Cocoa
+setvbuf(stdout, nil, _IOLBF, 0)
+func log(_ s: String) { print(s) }
+class V: NSView {
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { false }
+    func l(_ n: String, _ e: NSEvent) { let p = convert(e.locationInWindow, from: nil); log("\(n) x=\(Int(p.x)) y=\(Int(p.y)) btn=\(e.type == .mouseMoved || e.type == .scrollWheel ? 0 : e.buttonNumber) clicks=\(e.type == .scrollWheel || e.type == .mouseMoved ? 0 : e.clickCount) mods=\(e.modifierFlags.intersection([.command,.shift,.option,.control]).rawValue >> 16)") }
+    override func mouseDown(with e: NSEvent) { l("leftDown", e) }
+    override func mouseUp(with e: NSEvent) { l("leftUp", e) }
+    override func mouseDragged(with e: NSEvent) { l("leftDrag", e) }
+    override func rightMouseDown(with e: NSEvent) { l("rightDown", e) }
+    override func rightMouseUp(with e: NSEvent) { l("rightUp", e) }
+    override func rightMouseDragged(with e: NSEvent) { l("rightDrag", e) }
+    override func otherMouseDown(with e: NSEvent) { l("middleDown", e) }
+    override func otherMouseUp(with e: NSEvent) { l("middleUp", e) }
+    override func scrollWheel(with e: NSEvent) { l("scroll dy=\(Int(e.scrollingDeltaY))", e) }
+    override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self)) }
+    override func mouseMoved(with e: NSEvent) { l("move", e) }
+}
+class T: NSObject { @objc func hit(_ s: NSButton) { log("button-pressed") }; @objc func pick(_ m: NSMenuItem) { log("menu-picked \(m.title)") }; @objc func slide(_ s: NSSlider) { log("slider=\(Int(s.doubleValue))") } }
+let t = T(), app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let w = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+w.title = "vmouse-target"; w.acceptsMouseMovedEvents = true
+let v = V(frame: NSRect(x: 0, y: 0, width: 500, height: 400)); w.contentView = v
+let b = NSButton(title: "Press", target: t, action: #selector(T.hit)); b.frame = NSRect(x: 20, y: 20, width: 120, height: 32); v.addSubview(b)
+let menu = NSMenu(); for n in ["One","Two","Three"] { let i = NSMenuItem(title: n, action: #selector(T.pick), keyEquivalent: ""); i.target = t; menu.addItem(i) }; b.menu = menu
+let s = NSSlider(value: 0, minValue: 0, maxValue: 100, target: t, action: #selector(T.slide)); s.frame = NSRect(x: 20, y: 70, width: 300, height: 24); v.addSubview(s)
+NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved,.mouseEntered,.mouseExited]) { e in log("monitor type=\(e.type.rawValue) win=\(e.windowNumber) loc=\(e.locationInWindow) active=\(NSApp.isActive) key=\(w.isKeyWindow)"); return e }
+if CommandLine.arguments.contains("front") { w.level = .floating; w.orderFrontRegardless() } else { w.orderBack(nil) }
+log("window=\(w.windowNumber) pid=\(getpid())")
+app.run()
