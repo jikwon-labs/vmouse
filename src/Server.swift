@@ -82,15 +82,8 @@ private func locate(_ name: String) throws -> Win {
     guard let found = installed(q) else { throw VMError("no open window and no installed app named \"\(q)\"; call windows to see what is open") }
     if try Rules.level(id: Bundle(path: found)?.bundleIdentifier, name: q) == .block { throw Rules.blocked(q) }   // 금지한 앱은 열지도 않는다
     let c = NSWorkspace.OpenConfiguration(); c.activates = false
-    if let before = Sky.front() {   // activates = false 여도 스스로 앞으로 나오는 앱이 있다
-        let mine = listWindows().first { $0.pid == before.pid && $0.layer == 0 }?.id, path = URL(fileURLWithPath: found).standardizedFileURL.path
-        Thread.detachNewThread {
-            for _ in 0..<800 {
-                if let r = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.standardizedFileURL.path == path }) { FrontGuard.hold(r.processIdentifier, behind: before, window: mine, seconds: 10); return }
-                usleep(10_000)
-            }
-        }
-    }
+    // activates = false 여도 스스로 앞으로 나오는 앱이 있다. 아직 켜지기 전이라 번호를 몰라도, 사용자가 옮기지 않은 전환은 모두 되돌린다
+    FrontGuard.hold(0, seconds: 12)
     NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: found), configuration: c)
     for _ in 0..<80 { usleep(100_000); if let w = try front() { usleep(300_000); return w } }
     throw VMError("\(q) was opened but shows no window")
@@ -157,7 +150,7 @@ private func call(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ approver
         let turn = try Turn(pid: w.pid, app: w.app) { approver.isCancelled }; defer { turn.done() }
         var memo = Routine.remember(name, a, w); Access.page[w.id] = nil
         // 메뉴를 펼친 채로 답하면 AI 가 생각하는 몇 초 동안 사용자의 키보드를 쥐고 있게 된다. 항목을 읽어 주고 닫는다
-        defer { if holdsKeys(w) { closeMenus(w) } }
+        defer { if holdsKeys(w) { closeMenus(w) }; FrontGuard.giveBack() }
         out = try perform(name, b, ghost, approver, batch)
         // Enter 로 고른 항목은 잠깐 깜빡인 뒤에 닫힌다. 그 전에 닫으면 고른 것이 취소된다
         if ((a["steps"] as? [[String: Any]])?.last?["action"] as? String ?? name) == "key" { for _ in 0..<30 where holdsKeys(w) { usleep(10_000) } }
@@ -232,7 +225,7 @@ private func gate(_ name: String, _ a: [String: Any], _ w: Win, _ did: [String],
 }
 /// 커서 옆에 묻고 답을 기록한다. at 은 화면 좌표.
 private func consult(_ title: String, _ at: CGPoint, _ ghost: Ghost, _ approver: Approver) throws {
-    let t = Date(), pill = ghost.question(title, at: at, reserve: Approver.room)
+    FrontGuard.giveBack(); let t = Date(), pill = ghost.question(title, at: at, reserve: Approver.room)
     let answer = approver.ask(beside: pill, timeout: 120); ghost.end()
     Journal.asked.append(["q": title, "a": answer == .allow ? "수락" : answer == .deny ? "거절" : answer == .timeout ? "답 없음" : "취소됨", "sec": Int(Date().timeIntervalSince(t))])
     switch answer {
@@ -437,7 +430,7 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
         if approver.isCancelled { throw VMError("cancelled") }
         let m = try VMouse(w.id); try m.check(p); m.onMark = ghost.mark
         if still { try m.waitForUser(anywhere: opens && Sky.front()?.pid != w.pid) { approver.isCancelled } }
-        let g = FrontGuard(target: w.pid); defer { g.finishLater(after: wait); ghost.end() }
+        let g = FrontGuard(target: w.pid, window: w.layer == 0 ? w.id : nil); defer { g.finishLater(after: wait); ghost.end() }
         ghost.begin(label, at: m.screen(p), quick: batch != nil && VMouse.isWarm(w.id), fast: fast); try act(m)
     }
     let lag = "The browser reports a slider's value one step late, so read may still show the old one; check with screenshot"
@@ -451,9 +444,9 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
         }
         try m.waitForUser { approver.isCancelled }
         guard Access.makeMain(w) else { throw VMError("another window of \(w.app) is its main window, so the menu would act on that one; nothing was done") }
-        let g = FrontGuard(target: w.pid); defer { g.finishLater(after: 400); ghost.end() }
+        let g = FrontGuard(target: w.pid, window: w.layer == 0 ? w.id : nil); defer { g.finishLater(after: 400); ghost.end() }
         ghost.begin("메뉴", at: m.screen(at)); Sky.tell(window: w.id, active: true, pid: w.pid); usleep(20_000)
-        let e = AXUIElementPerformAction(item, "AXPress" as CFString)
+        KeyShield.shared.brace(); let e = AXUIElementPerformAction(item, "AXPress" as CFString)
         guard e == .success || e == .cannotComplete else { throw VMError("the menu item \"\(shown)\" did not respond") }   // 대화상자를 띄우는 항목은 답이 늦어 cannotComplete 가 온다
         usleep(150_000); return [text("chose menu \(shown) in \(w.app) window \(w.id); check the result with read")]
     case "click":
@@ -506,7 +499,7 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
         guard t.count <= 5000 else { throw VMError("text is longer than 5000 characters; split it") }
         guard !t.unicodeScalars.contains(where: { ($0.value < 32 && $0 != "\n" && $0 != "\r") || $0.value == 127 }) else { throw VMError("text has a tab or control character; use the key tool for tab") }
         let s = named ? try spot("element") : nil, w = try s?.win ?? win(), m = try VMouse(w.id)
-        let g = FrontGuard(target: w.pid); defer { g.finishLater(after: 150); ghost.end() }
+        let g = FrontGuard(target: w.pid, window: w.layer == 0 ? w.id : nil); defer { g.finishLater(after: 150); ghost.end() }
         var f = try aim(m, s, typing: true); let at = place(w, f)
         guard f == nil || f!.text else { throw VMError("the keyboard focus is on \(f!.role.dropFirst(2)) \"\(short(f!.name, 40))\", not a text field; give the element of a text field") }
         if ask != nil || f == nil {   // 글자 받는 곳을 알 수 없으면 단축키로 먹힐 수 있어 묻는다
@@ -534,7 +527,7 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
         guard Keys.codes[k] != nil else { throw VMError("unknown key \"\(k)\"") }
         if k.count == 1, mods.subtracting(.maskShift).isEmpty { throw VMError("use type for plain characters; key is for shortcuts") }
         let s = named ? try spot("element") : nil, w = try s?.win ?? win(), m = try VMouse(w.id), shown = Keys.label(k, mods)
-        let g = FrontGuard(target: w.pid); defer { g.finishLater(after: 150); ghost.end() }
+        let g = FrontGuard(target: w.pid, window: w.layer == 0 ? w.id : nil); defer { g.finishLater(after: 150); ghost.end() }
         let f = try aim(m, s, typing: false), at = place(w, f), reason = danger(k, mods, w, f)
         if ask != nil || reason != nil {
             let title = ask.map { short($0, 46) + (reason != nil && !$0.contains(shown) ? " (\(shown))" : "") } ?? reason!

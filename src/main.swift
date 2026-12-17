@@ -43,7 +43,7 @@ do {
         let l = try Rules.level(w), looks = ["read", "shot", "release"].contains(cmd)
         if l == .block || (l != .normal && !looks) { throw VMError("\(w.app) 은 규칙이 '\(l.ko)'라서 명령줄에서 하지 않습니다") }
     }
-    let guardFront = ["windows", "read", "shot", "help"].contains(cmd) ? nil : FrontGuard(target: try window(UInt32(try n(0))).pid)
+    let guardFront = ["windows", "read", "shot", "help"].contains(cmd) ? nil : try { let w = try window(UInt32(try n(0))); return FrontGuard(target: w.pid, window: w.id) }()
     switch cmd {
     case "windows":
         let d = try JSONSerialization.data(withJSONObject: listWindows(all: flag("all")).filter { a.isEmpty || $0.app.localizedCaseInsensitiveContains(a[0]) }.map(\.json))

@@ -44,6 +44,9 @@ import Cocoa
         // 앱 규칙
         try Rules.set("a.b", "시험앱", .look); ok("규칙 저장과 읽기", try Rules.level(id: "a.b", name: "") == .look && Rules.level(id: nil, name: "시험앱") == .look)
         try Rules.set("a.b", "시험앱", .normal); ok("기본으로 되돌리면 지운다", try Rules.all().isEmpty)
+        // 앱을 바꾸는 단축키와 글 쓰며 치는 단축키
+        ok("앱을 바꾸는 단축키", KeyShield.switches(48, .maskCommand) && KeyShield.switches(49, .maskCommand) && KeyShield.switches(49, .maskAlternate) && KeyShield.switches(124, .maskControl) && KeyShield.switches(17, [.maskCommand, .maskAlternate]))
+        ok("글 쓰는 단축키는 전환이 아니다", !KeyShield.switches(8, .maskCommand) && !KeyShield.switches(9, .maskCommand) && !KeyShield.switches(123, .maskAlternate) && !KeyShield.switches(123, [.maskAlternate, .maskShift]) && !KeyShield.switches(51, .maskCommand) && !KeyShield.switches(0, []))
         // macOS 업데이트로 비공개 시스템 함수가 사라졌는지
         ok("시스템 함수", Sky.ready)
         print("실패:", bad == 0 ? "없음" : "\(bad)개"); exit(bad == 0 ? 0 : 1)
