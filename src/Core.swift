@@ -52,8 +52,11 @@ enum Sky {
     /// pid 가 쥔 키보드를 사용자가 쓰던 앱에 돌려준다. 잠깐 가져왔다가 놓으면 그 메뉴가 곧바로 닫힌다(실측 10ms 안). esc 를 보내 닫으면 그사이 친 글자를 잃는다.
     static func returnKeys(from pid: pid_t) {
         guard let stealKey, let releaseKey, let mainConn, keyThief() == pid else { return }
-        var id: UInt32 = 0; if stealKey(mainConn(), 0, &id) == 0 { _ = releaseKey(id) }
+        var id: UInt32 = 0; returned = Date(); if stealKey(mainConn(), 0, &id) == 0 { _ = releaseKey(id) }
     }
+    /// 방금 돌려줬으면 사용자의 앱이 아직 글자를 받을 준비가 안 됐을 수 있다.
+    private static var returned = Date.distantPast
+    static var handingBack: Bool { Date().timeIntervalSince(returned) < 0.06 }
     /// 창 하나를 그 앱 안에서 키 창으로 만드는 기록 쌍.
     static func makeKey(psn: [UInt8], window: UInt32) {
         guard let postRecord else { return }
@@ -70,6 +73,9 @@ enum Sky {
         var conn: UInt32 = 0, psn = [UInt8](repeating: 0, count: 8)
         return winOwner(mainConn(), window, &conn) == 0 && connPSN(conn, &psn) == 0 ? psn : nil
     }
+    /// 지금 보고 있는 데스크탑(Space)의 번호.
+    static func space() -> UInt64 { guard let mainConn, let activeSpace else { return 0 }; return activeSpace(mainConn()) }
+    private static let activeSpace = sym("SLSGetActiveSpace", (@convention(c) (UInt32) -> UInt64).self)
     static var ready: Bool { postToPid != nil && setInt != nil && setLoc != nil && postRecord != nil && setFront != nil && front() != nil }
 
     // primer 를 받아 깨어 있는 창. 앱이 앞으로 나오거나 뒤로 가면 처음부터 다시 한다
@@ -166,80 +172,160 @@ final class Turn {
     }
 }
 
-/// 동작 도중 대상 앱이 스스로 맨 앞으로 나오면(드래그앤드롭을 놓을 때 등) 사용자가 쓰던 창으로 곧바로 되돌린다.
-/// 그 순간 사용자가 직접 클릭이나 키 입력을 했으면 사용자의 전환으로 보고 건드리지 않는다.
+/// 사용자가 쓰던 자리를 지킨다. 동작하는 동안과 그 뒤 몇 초 동안, 사용자가 옮기지 않았는데 맨 앞 앱이나 키보드가 바뀌면 곧바로 되돌린다.
+/// 대상 앱만이 아니라 그 동작으로 튀어나온 다른 앱도 되돌린다. 그사이 친 글자는 KeyShield 가 쥐고 있다가 돌려준다.
 final class FrontGuard {
-    private let before: (psn: [UInt8], pid: pid_t)?, target: pid_t, window: UInt32?
+    typealias App = (psn: [UInt8], pid: pid_t)
+    private var before: App?; private let target: pid_t, mine: UInt32?
     private var running = true; private(set) var restored = 0
+    private var alive = false   // 감시가 돌고 있는지. 끝난 감시의 자리를 이어받으면 그사이 옮겨 간 사용자를 엉뚱한 곳으로 되돌린다
     private static var last: FrontGuard?, acted = Date.distantPast
     static var calm = 0.0   // 방금 한 동작이 멎는 데 더 걸리면 그 시간. 브라우저는 스크롤을 미끄러지듯 옮긴다
-    private let done = DispatchSemaphore(value: 0)
-    init(target: pid_t) {
-        self.target = target
-        // 앞 동작의 감시가 아직 남아 있으면 이어받는다. 그사이 대상 앱이 앞으로 나왔어도 되돌릴 창을 잃지 않는다
-        let old = Self.last, now = Sky.front(); Self.last = nil
-        if let old { old.running = false; old.done.wait(); if old.restored > 0 { VMouse.cool() } }
-        if let old, let b = old.before, now?.pid == target, old.target == target, b.pid != target, !Self.userSwitched(from: b.pid) { before = b; window = old.window }
-        else { before = now; let pid = now?.pid; window = listWindows().first { $0.pid == pid && $0.layer == 0 }?.id }
+    private let done = DispatchSemaphore(value: 0), bell = DispatchSemaphore(value: 0)
+    private var space = Sky.space(), soon = Date.distantPast, until = Date.distantPast
+    /// 사용자와 같은 앱의 다른 창에서 일할 때, 사용자가 쓰던 창. 있으면 지금 그 앱의 키보드가 AI 의 창에 가 있다는 뜻이다.
+    private var home: UInt32?, since = Date()
+    private var returning = false, seen = Date.distantPast   // 요청은 끝났는데 앱이 느려 아직 창이 바뀌지 않았다. 바뀌면 그때 돌려준다
+    /// 사용자의 창을 위로 올리면서 그 아래로 내려간 AI 의 창.
+    private static var lowered: (pid: pid_t, mine: UInt32, home: UInt32, at: Date)?
+    /// 앱 이름만으로 맨 위 창을 고를 때 쓴다. 사용자의 창을 우리가 올려 둔 것이면, AI 가 일하던 창으로 이어 간다.
+    static func working(_ top: Win) -> Win {
+        guard let l = lowered, l.pid == top.pid, l.home == top.id, Date().timeIntervalSince(l.at) < 60, let w = listWindows(only: l.mine).first(where: { $0.id == l.mine && $0.onScreen }) else { return top }
+        return w
+    }
+    /// 동작을 마친 뒤 지켜보는 시간. 새 창이나 다른 앱은 몇 초 뒤에 튀어나오기도 한다.
+    static let tail = 5.0
+
+    /// window 는 AI 가 만질 창.
+    init(target: pid_t, window: UInt32? = nil) {
+        self.target = target; mine = window
+        // 앞 동작의 감시가 아직 남아 있으면 이어받는다. 그사이 대상 앱이 앞으로 나왔어도 되돌릴 자리를 잃지 않는다
+        let prev = Self.last, old = prev?.alive == true ? prev : nil; Self.last = nil; until = old?.until ?? until
+        if let old = prev { old.running = false; old.bell.signal(); old.done.wait(); if old.restored > 0 { VMouse.cool() } }
+        Self.lookHands(first: old == nil); let now = Sky.front()
+        if let old, let b = old.before, let now, now.pid != b.pid, !old.moved(to: now.pid) { before = b } else { before = now }
         if debug { print("guard before=\(before?.pid ?? -1) target=\(target) t=\(Date().timeIntervalSince1970)") }
-        guard let before, before.pid != target else { done.signal(); return }
+        guard let before else { done.signal(); return }
+        if before.pid == target {   // 사용자가 이 앱을 쓰는 중이다. 다른 창이면 일을 마치고 그 창으로 돌려준다
+            if let h = old?.home { home = h; since = old!.since } else if let window, let h = Access.focusedWindow(target) ?? Access.focusedWindow(target), h != window { home = h }
+            guard home != nil, home != window else { home = nil; done.signal(); return }
+        }
+        KeyShield.shared.up(self, { [weak self] in self?.astray() ?? false }, { [bell] in bell.signal() })
+        alive = true
         Thread.detachNewThread { [self] in
             while running {
-                Self.watchHands()
-                if let now = Sky.front(), now.pid == target {
-                    if Self.userSwitched(from: before.pid) { break }   // 사용자가 직접 옮겨 갔다. 다시 끌어오지 않는다
-                    if debug { print("guard hit t=\(Date().timeIntervalSince1970) win=\(window ?? 0)") }
-                    _ = Sky.setFront?(before.psn, window ?? 0, 0x200)
-                    if let window { Sky.makeKey(psn: before.psn, window: window) }
-                    restored += 1; usleep(30_000)
-                }
-                usleep(4_000)
+                _ = bell.wait(timeout: .now() + .milliseconds(4)); Self.lookHands(); if !look() { alive = false; break }
             }
-            done.signal()
+            settleKeys(); done.signal()
         }
     }
-    /// 앱을 바꾼 것이 사용자인지. 글자를 치고 있다는 것만으로는 아니라고 본다. 치는 도중에 뺏기는 것이야말로 되돌려야 한다.
-    /// 쓰던 앱이 아닌 곳을 눌렀거나 ⌘Tab 을 쳤을 때만 사용자의 전환이다.
-    static func userSwitched(from pid: pid_t) -> Bool {
-        if Date().timeIntervalSince(tabbed) < 1 { return true }
-        guard Date().timeIntervalSince(clicked) < 0.4 || CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .leftMouseDown) < 0.4, let p = CGEvent(source: nil)?.location else { return false }
-        // 독이나 메뉴 막대를 눌렀으면 전환으로 본다. 독의 창은 화면 전체를 덮고 있어 창 목록으로는 알 수 없다
-        let top = NSScreen.screens.first?.frame.height ?? 0
-        guard NSScreen.screens.contains(where: { $0.visibleFrame.contains(CGPoint(x: p.x, y: top - p.y)) }) else { return true }
-        return listWindows().first { $0.layer == 0 && $0.frame.contains(p) }?.pid != pid
+    /// 지금 글자를 치면 사용자의 자리가 아닌 곳으로 가는지. 키를 칠 때마다 부른다.
+    private func astray() -> Bool {
+        guard let b = before, let now = Sky.front() else { return false }
+        if now.pid != b.pid { return !moved(to: now.pid) }
+        return Sky.keyThief().map { $0 == target && $0 != b.pid } ?? false || (Sky.handingBack && target != b.pid) || home != nil
     }
-    /// ⌘Tab 은 손을 뗄 때 앱이 바뀌므로, 누르고 있는 동안 계속 적어 둔다.
-    /// 마우스도 마지막으로 누른 시각은 최대 0.5초 늦게 바뀌므로(실측), 지금 눌려 있는지를 보고 직접 적는다.
-    private static var tabbed = Date.distantPast, clicked = Date.distantPast
-    private static func watchHands() {
-        if CGEventSource.buttonState(.hidSystemState, button: .left) { clicked = Date() }
-        guard CGEventSource.flagsState(.hidSystemState).contains(.maskCommand) else { return }
-        if CGEventSource.keyState(.hidSystemState, key: 48) || Date().timeIntervalSince(tabbed) < 0.1 { tabbed = Date() }
-    }
-    /// 뒤에서 연 앱이 스스로 앞으로 나오면(크롬은 켜질 때 몇 초씩 앞에 머문다) 사용자가 쓰던 창으로 되돌린다.
-    static func hold(_ pid: pid_t, behind before: (psn: [UInt8], pid: pid_t), window: UInt32?, seconds: Double) {
-        guard before.pid != pid else { return }
-        Thread.detachNewThread {
-            let end = Date().addingTimeInterval(seconds)
-            while Date() < end {
-                watchHands()
-                if Sky.front()?.pid == pid {
-                    if userSwitched(from: before.pid) { return }
-                    _ = Sky.setFront?(before.psn, window ?? 0, 0x200); if let window { Sky.makeKey(psn: before.psn, window: window) }; usleep(30_000)
-                }
-                usleep(4_000)
+    /// 한 번 살핀다. 더 지킬 것이 없으면 false.
+    private func look() -> Bool {
+        guard let b = before, let now = Sky.front() else { return true }
+        if now.pid != b.pid {
+            if NSRunningApplication(processIdentifier: b.pid)?.isTerminated ?? true { KeyShield.shared.release(); return false }   // 쓰던 앱이 꺼졌다. 지킬 자리가 없다
+            if moved(to: now.pid) {   // 사용자가 직접 옮겨 갔다. 이제 그 자리를 지킨다
+                KeyShield.shared.release(); before = now; space = Sky.space(); home = nil; return now.pid != target
             }
+            if debug { print("guard hit t=\(Date().timeIntervalSince1970) by=\(now.pid)") }
+            giveFront(b); restored += 1; return true
+        }
+        if returning, Date().timeIntervalSince(seen) > 0.05 { seen = Date(); goHome(); if home == nil { returning = false } }
+        guard KeyShield.shared.holding else { return true }
+        if let t = Sky.keyThief(), t == target, t != b.pid { Sky.returnKeys(from: t); for _ in 0..<40 where Sky.keyThief() == t { usleep(1_000) } }
+        if Sky.handingBack || KeyShield.shared.bracing { return true }
+        goHome(); KeyShield.shared.release(); return true
+    }
+    /// 사용자가 쓰던 앱을 앞으로 돌려놓고, 정말 돌아올 때까지 기다린다.
+    private func giveFront(_ b: App) {
+        let w = listWindows().first { $0.pid == b.pid && $0.layer == 0 }?.id
+        for _ in 0..<5 {
+            _ = Sky.setFront?(b.psn, w ?? 0, 0x200); if let w { Sky.makeKey(psn: b.psn, window: w) }
+            for _ in 0..<30 { if Sky.front()?.pid == b.pid { return }; usleep(1_000) }
         }
     }
-    /// 답을 먼저 돌려주고 감시만 잠깐 더 한다.
-    func finishLater(after ms: Double) {
-        Self.last = self; Self.acted = Date()
-        DispatchQueue.global().asyncAfter(deadline: .now() + ms / 1000) { [self] in running = false }
+    /// 같은 앱 안에서 사용자가 쓰던 창으로 키보드를 돌려놓는다.
+    private func goHome() {
+        guard let h = home else { return }
+        if Access.focusedWindow(target) == h { return }; home = nil   // AI 가 아직 손대기 전이면 계속 지킨다
+        for _ in 0..<60 where Date().timeIntervalSince(Keys.sent) < 0.04 { usleep(5_000) }   // 보낸 글자를 앱이 다 받기 전에 바꾸면 사용자의 창에 섞인다
+        guard Self.pressed < since, listWindows(only: h).first?.onScreen == true else { return }   // 사용자가 그사이 직접 누른 창이 있으면 그대로 둔다
+        for _ in 0..<3 {
+            Access.raise(h, of: target)   // 이미 맨 앞인 앱 안에서는 setFront 와 makeKey 로 창이 바뀌지 않는다(실측)
+            for _ in 0..<20 { if Access.focusedWindow(target) == h { restored += 1; if let mine { Self.lowered = (target, mine, h, Date()) }; return }; usleep(5_000) }
+        }
     }
+    /// 감시를 끝내기 전에 쥔 글자를 남기지 않는다.
+    private func settleKeys() {
+        for _ in 0..<60 where KeyShield.shared.holding { if !look() { break }; usleep(5_000) }
+        if let b = before { KeyShield.shared.hand(to: b.pid) }
+    }
+    /// 요청 하나를 마쳤거나 허락을 물을 때 부른다.
+    static func giveBack() {
+        guard let g = last, g.home != nil else { return }
+        // 누른 것을 앱이 처리해야 창이 바뀐다. 바뀌기 전에 보면 제자리로 잘못 안다
+        for _ in 0..<40 where g.home != nil && Access.focusedWindow(g.target) == g.home { usleep(5_000) }   // 대개 여기서 끝난다
+        VMouse.cool(); g.returning = true; g.bell.signal()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { guard g.running, last === g else { return }; g.home = nil; g.end() }
+    }
+
+    // MARK: 사용자가 옮긴 것인지
+    /// 글자를 치고 있다는 것만으로는 아니라고 본다. 치는 도중에 뺏기는 것이야말로 되돌려야 한다.
+    /// 쓰던 앱이 아닌 곳을 눌렀거나, 앱을 바꾸는 단축키를 쳤거나, 데스크탑을 옮겼거나, 쓰던 앱이 사라졌을 때만 사용자의 전환이다.
+    private func moved(to now: pid_t) -> Bool {
+        func ago(_ d: Date) -> Double { Date().timeIntervalSince(d) }
+        guard let b = before else { return true }
+        if ago(max(Self.tabbed, KeyShield.shared.hotkey)) < 1 || ago(Self.elsewhere) < 1 || ago(Self.launcher) < 8 { return true }
+        // 쓰던 앱에서 링크를 누르거나 Enter 를 쳐서 다른 앱을 연 것일 수 있다. AI 가 막 동작한 직후의 것만 AI 때문으로 본다
+        if soon != .distantPast, ago(Self.acted) > 0.4, ago(max(Self.pressed, KeyShield.shared.enter)) < 1.5 { return true }
+        guard let mine = NSRunningApplication(processIdentifier: b.pid), !mine.isTerminated, !mine.isHidden else { return true }
+        if space != 0, Sky.space() != space { return true }   // 앱이 먼저 나오면 데스크탑은 그 뒤에 바뀐다. 이미 바뀌어 있으면 사용자가 넘긴 것이다
+        // 암호나 허락을 묻는 맥의 창은 사용자가 답해야 한다
+        return ["com.apple.loginwindow", "com.apple.SecurityAgent", "com.apple.UserNotificationCenter", "com.apple.coreservices.uiagent", "com.apple.LocalAuthentication.UIAgent", "com.apple.ScreenSaver.Engine", "com.apple.accessibility.universalAccessAuthWarn"]
+            .contains(NSRunningApplication(processIdentifier: now)?.bundleIdentifier ?? "")
+    }
+    /// tabbed 는 ⌘Tab, pressed 는 마우스를 누른 때, elsewhere 는 그중 쓰던 앱이 아닌 곳, launcher 는 앱을 여는 곳(독, 알림, 실행기)을 쓴 때.
+    private static var tabbed = Date.distantPast, pressed = Date.distantPast, elsewhere = Date.distantPast, launcher = Date.distantPast, wasDown = false, hands = NSLock()
+    /// 마지막으로 누른 시각은 최대 0.5초 늦게 바뀌므로(실측), 지금 눌려 있는지를 보고 직접 적는다. ⌘Tab 은 손을 뗄 때 앱이 바뀌므로 누르는 동안 계속 적는다.
+    private static func lookHands(first: Bool = false) {
+        hands.withLock {
+            let down = CGEventSource.buttonState(.hidSystemState, button: .left)
+            if (down && !wasDown) || (first && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .leftMouseDown) < 0.5) { pressed = Date(); place() }
+            wasDown = down
+            if let t = Sky.keyThief(), CGEventSource.keyState(.hidSystemState, key: 36) || CGEventSource.keyState(.hidSystemState, key: 76), launchers.contains(NSRunningApplication(processIdentifier: t)?.bundleIdentifier ?? "") { launcher = Date() }
+            guard CGEventSource.flagsState(.hidSystemState).contains(.maskCommand) else { return }
+            if CGEventSource.keyState(.hidSystemState, key: 48) || Date().timeIntervalSince(tabbed) < 0.1 { tabbed = Date() }
+        }
+    }
+    private static let launchers: Set = ["com.apple.Spotlight", "com.raycast.macos", "com.runningwithcrayons.Alfred", "com.apple.dock", "com.apple.notificationcenterui", "com.apple.controlcenter", "com.apple.systemuiserver", "com.apple.WindowManager"]
+    /// 누른 자리가 누구의 것인지 누른 순간에 본다. 나중에 보면 튀어나온 앱이 그 자리를 덮고 있을 수 있다.
+    private static func place() {
+        guard let p = CGEvent(source: nil)?.location else { return }
+        var e: AXUIElement?, pid: pid_t = 0; let all = AXUIElementCreateSystemWide(); AXUIElementSetMessagingTimeout(all, 0.2)
+        if AXUIElementCopyElementAtPosition(all, Float(p.x), Float(p.y), &e) == .success, let e { AXUIElementGetPid(e, &pid) }
+        if pid == 0 || pid == getpid() { pid = listWindows().first { $0.layer == 0 && $0.frame.contains(p) }?.pid ?? 0 }
+        let top = NSScreen.screens.first?.frame.height ?? 0, edge = !NSScreen.screens.contains { $0.visibleFrame.contains(CGPoint(x: p.x, y: top - p.y)) }
+        if launchers.contains(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "") { launcher = Date() } else if edge || pid != Sky.front()?.pid { elsewhere = Date() }
+    }
+
+    /// 뒤에서 연 앱이 스스로 앞으로 나오면(크롬은 켜질 때 몇 초씩 앞에 머문다) 사용자가 쓰던 자리로 되돌린다.
+    static func hold(_ pid: pid_t, seconds: Double) { let g = FrontGuard(target: pid); g.finishLater(after: 150, watch: seconds) }
+    /// 답을 먼저 돌려주고 감시만 더 한다. ms 는 프로그램이 끝날 때 기다려야 하는 최소 시간이다.
+    func finishLater(after ms: Double, watch: Double = FrontGuard.tail) {
+        Self.last = self; Self.acted = Date(); soon = Date().addingTimeInterval(ms / 1000); until = max(until, Date().addingTimeInterval(max(watch, ms / 1000))); let me = self
+        DispatchQueue.global().asyncAfter(deadline: .now() + until.timeIntervalSinceNow) { guard me.running, Self.last === me else { return }; me.end() }
+    }
+    private func end() { guard home == nil else { return }; running = false; alive = false; bell.signal(); done.wait(); done.signal(); KeyShield.shared.down(self) }
     /// 방금 한 동작이 화면에 나타날 시간을 준다. 읽기와 캡처 앞에서 부른다.
     static func settle(_ d: Double = 0.15) { let s = max(d, calm), left = s - Date().timeIntervalSince(acted); if left > 0, left <= s { usleep(useconds_t(left * 1_000_000)) }; calm = 0 }
-    static func drain() { last?.done.wait(); last = nil }
-    func finish(after ms: Double) { usleep(useconds_t(ms * 1000)); running = false; done.wait(); if debug { print("guard end front=\(Sky.front()?.pid ?? -1) t=\(Date().timeIntervalSince1970)") } }
+    static func drain() { giveBack(); guard let g = last else { return }; for _ in 0..<40 where g.returning && g.home != nil { usleep(5_000) }; usleep(useconds_t(max(0, g.soon.timeIntervalSinceNow) * 1_000_000)); g.running = false; g.bell.signal(); g.done.wait(); last = nil; KeyShield.shared.down(g) }
+    func finish(after ms: Double) { usleep(useconds_t(ms * 1000)); running = false; bell.signal(); done.wait(); goHome(); KeyShield.shared.down(self); if debug { print("guard end front=\(Sky.front()?.pid ?? -1) t=\(Date().timeIntervalSince1970)") } }
 }
 
 /// 창 하나를 겨냥하는 마우스. 좌표는 모두 창 왼쪽 위 기준 포인트(shot 이미지의 픽셀과 1:1).
@@ -274,7 +360,7 @@ final class VMouse {
         set(e, 3, type == .mouseMoved ? 0 : Int64(b.cg.rawValue)); set(e, 7, subtype)
         route(e)
         Sky.setLoc!(e, p)
-        e.flags = mods
+        e.flags = mods; if !off, type == b.down || type == b.up { KeyShield.shared.brace() }
         Sky.postToPid!(win.pid, e)
         if !off { onMark?(type == b.down ? .down(b) : type == b.up ? .up : .move(screen)) }
     }

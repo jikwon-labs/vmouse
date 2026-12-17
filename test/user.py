@@ -20,8 +20,8 @@ def until(f,s=15):
         time.sleep(.2)
 def lines(): return open(LOG).read().split('\n')
 def active(): return ([l.split()[1] for l in lines() if l.endswith(('active',))] or [''])[-1]=='active'
-def up():
-    p=subprocess.Popen(['./out/user'],stdout=open(LOG,'w'),stderr=subprocess.DEVNULL); until(active); time.sleep(.5); return p
+def up(*a):
+    p=subprocess.Popen(['./out/user',*a],stdout=open(LOG,'w'),stderr=subprocess.DEVNULL); until(active); time.sleep(.5); return p
 def text(): return ([l.split('text=',1)[1] for l in lines() if 'text=' in l] or [''])[-1]
 def typed(): return G.CGEventSourceSecondsSinceLastEventType(1,10)   # 사람이 마지막으로 친 뒤 지난 초
 G.CGEventCreateMouseEvent.restype=ctypes.c_void_p
@@ -34,3 +34,10 @@ def click(x,y):
 def key(c):
     only_vm()
     for d in (True,False): G.CGEventPost(0,G.CGEventCreateKeyboardEvent(HID,KEYS[c],d)); d and time.sleep(.05)   # 사람은 키를 잠깐 누르고 있는다
+
+G.CGEventSetFlags.argtypes=[ctypes.c_void_p,ctypes.c_uint64]
+def command_tab():
+    """사용자가 손으로 치는 ⌘Tab."""
+    only_vm()
+    for k,d,f in ((55,True,1<<20),(48,True,1<<20),(48,False,1<<20),(55,False,0)):
+        e=G.CGEventCreateKeyboardEvent(HID,k,d); G.CGEventSetFlags(e,f); G.CGEventPost(0,e); time.sleep(.08)

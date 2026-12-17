@@ -4,6 +4,8 @@ import Cocoa
 import ApplicationServices
 
 enum Keys {
+    /// AI 의 글자를 마지막으로 보낸 때.
+    static var sent = Date.distantPast
     /// 사용자가 지금 글자 키를 누르고 있는지. 마지막으로 친 시각은 0.1~0.5초 늦게 바뀌지만 이것은 1ms 만에 바뀐다(실측). 보조키는 뺀다.
     static func down() -> Bool { (0..<128).contains { !(54...63).contains($0) && CGEventSource.keyState(.hidSystemState, key: CGKeyCode($0)) } }
     static let codes: [String: CGKeyCode] = {
@@ -38,9 +40,20 @@ extension Access {
         let a = AXUIElementCreateApplication(w.pid); AXUIElementSetMessagingTimeout(a, 1.5)
         guard let v = get(a, "AXFocusedUIElement"), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
         let e = v as! AXUIElement
+        if let field, field.win == w.id, !CFEqual(field.el, e), popup(e, w), get(field.el, "AXFocused") as? Bool == true { return focus(of: field.el) }
         // 시트 안의 칸은 창 번호가 본창과 다르고, 맥이 따로 띄우는 저장 창의 칸은 화면 목록에 없는 번호를 갖는다. 다른 보통 창일 때만 막는다
         if let id = windowID(e), id != w.id, !inSheet(e), listWindows(only: id).contains(where: { $0.id == id && $0.onScreen }) { throw VMError("the keyboard focus of \(w.app) is in another window (\(id)); click a field in window \(w.id) first or pass element") }
         return focus(of: e)
+    }
+    /// 앱 안에서 지금 글자를 받는 창.
+    static func focusedWindow(_ pid: pid_t) -> UInt32? {
+        let a = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(a, 0.3)
+        return get(a, "AXFocusedWindow").flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? windowID($0 as! AXUIElement) : nil }
+    }
+    /// 앱 안에서 이 창을 맨 위로 올려 글자를 받게 한다.
+    static func raise(_ id: UInt32, of pid: pid_t) {
+        let a = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(a, 0.5)
+        if let e = (get(a, "AXWindows") as? [AXUIElement])?.first(where: { windowID($0) == id }) { AXUIElementPerformAction(e, "AXRaise" as CFString) }
     }
     /// 요소에 글자 커서를 둔다. 됐는지 다시 읽어서 확인한다.
     static func setFocus(_ e: AXUIElement, _ w: Win) -> Bool {
@@ -49,7 +62,16 @@ extension Access {
         return false
     }
     static func holds(_ e: AXUIElement, _ w: Win) -> Bool {
-        guard let v = get(AXUIElementCreateApplication(w.pid), "AXFocusedUIElement") else { return false }; return CFEqual(v, e)
+        guard let v = get(AXUIElementCreateApplication(w.pid), "AXFocusedUIElement"), CFGetTypeID(v) == AXUIElementGetTypeID() else { return false }
+        guard CFEqual(v, e) || (popup(v as! AXUIElement, w) && get(e, "AXFocused") as? Bool == true) else { return false }
+        field = (w.id, e); return true
+    }
+    /// 마지막으로 글자 커서가 있는 것을 확인한 칸.
+    private static var field: (win: UInt32, el: AXUIElement)?
+    /// 칸 밑에 펼쳐진 추천 목록인지. 크롬은 목록이 뜨면 초점이 목록의 첫 항목에 있다고 알려 주지만, 글자는 그대로 칸이 받는다(실측).
+    private static func popup(_ e: AXUIElement, _ w: Win) -> Bool {
+        guard let id = windowID(e), id != w.id else { return false }
+        return listWindows(only: id).contains { $0.id == id && $0.pid == w.pid && $0.layer >= 101 }
     }
     /// 친 글자가 칸에 다 들어올 때까지 기다린 뒤 값을 읽는다. 값이 잠깐 그대로면 다 들어온 것으로 본다.
     static func settled(_ e: AXUIElement, from before: String?) -> String? {
@@ -153,7 +175,7 @@ extension VMouse {
         for down in [true, false] {
             guard let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: code, keyDown: down) else { throw VMError("키 이벤트 생성 실패") }
             if let u = text { e.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u) }
-            e.flags = f; Sky.postToPid!(win.pid, e); wait(2)
+            e.flags = f; Keys.sent = Date(); Sky.postToPid!(win.pid, e); wait(2)
         }
     }
     /// 사용자가 같은 앱에서 타이핑 중이면 글자가 섞이므로 멈춘다.
@@ -191,7 +213,7 @@ extension VMouse {
         guard let code = Keys.codes[name] else { throw VMError("모르는 키 \(name)") }
         // 뒤에서 막 켜진 앱은 창을 한 번 누르기 전까지 메뉴 단축키를 실행하지 않는다(실측: 텍스트 편집기)
         if mods.contains(.maskCommand), win.layer == 0 { try rouse() }
-        try send(code, nil, mods); wait(20)   // 글자를 덧붙이면 메뉴 단축키가 실행되지 않는다(실측)
+        KeyShield.shared.brace(); try send(code, nil, mods); wait(20)   // 글자를 덧붙이면 메뉴 단축키가 실행되지 않는다(실측)
     }
     /// 한 글자씩 친다. 도중에 글자 커서가 다른 칸으로 옮겨가면 바로 멈춘다.
     /// web: 크롬 계열은 이모지 하나만 든 키 신호를 버릴 때가 있다(한글 자판에서 실측). 이모지는 속으로 여러 칸이라 한 칸씩 나눠 보내면 들어간다.
@@ -203,7 +225,8 @@ extension VMouse {
         var done = 0
         for (i, p) in parts.enumerated() {
             if stop() { throw VMError("cancelled after \(done) characters") }
-            if userTyping(within: 0.3) { throw VMError("stopped after \(done) characters because the user started typing in \(win.app)") }
+            // 사용자가 치기 시작하면 키보드가 사용자의 창으로 돌아간다. 한 글자라도 더 보내면 그 창에 섞인다
+            if userTyping(within: 0.3) || (Sky.front()?.pid == win.pid && (Keys.down() || Date().timeIntervalSince(KeyShield.shared.typed) < 0.3)) { throw VMError("stopped after \(done) characters because the user started typing in \(win.app)") }
             if i % 8 == 0, let e, !Access.holds(e, win) { throw VMError("stopped after \(done) characters because the keyboard focus moved to another field; call read again") }
             // 줄바꿈은 ⇧Enter 로 보낸다. 채팅 앱에서 그냥 Enter 는 전송이다
             if p == "\n" { try send(36, nil, .maskShift) } else if web, p.count == 1 { for u in p.utf16 { try send(0, [u], []) } } else { try send(0, Array(p.utf16), []) }

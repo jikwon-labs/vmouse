@@ -17,7 +17,9 @@ try:
     for b,lo,hi in ((x+120,76,84),(x-150,8,16)):   # 슬라이더의 접근성 값은 한 박자 늦으므로 페이지가 받은 값으로 본다
         tool('drag',window_id=W,path=[[x,y],[b,y]]); time.sleep(.3); n=int(re.search(r'range now (\d+)',line('range now','StaticText')).group(1)); ok('슬라이더 끌기',lo<=n<=hi,n)
     ok('라벨에는 입력하지 않기','label' in tool('type',element=num(line('city','StaticText')),text='x'))
-    ok('입력칸','부산' in tool('type',element=num(line('city','ComboBox')),text='부산'))
+    # 추천 목록이 펼쳐지면 초점이 목록에 있다고 나온다. 그래도 이어서 입력하고 키를 칠 수 있어야 한다
+    r=tool('type',element=num(line('city','ComboBox')),text='부산'); ok('추천 목록이 달린 입력칸','부산' in r,r[:150]); r=tool('type',window_id=W,text=' 바다'); ok('이어서 입력','부산 바다' in r,r[:150])
+    r=tool('type',element=num(line('city','ComboBox')),text='Se',replace=True); r+=tool('key',window_id=W,key='end'); ok('목록이 떠 있을 때 키 치기','pressed' in r,r[:200])
 finally:
     if 'vm form |' in tool('read',window_id=W,query='zzz'): tool('key',window_id=W,key='w',modifiers=['cmd'])
     S.stdin.close(); S.wait()
