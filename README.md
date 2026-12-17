@@ -2,7 +2,13 @@
 
 내 마우스와 키보드를 건드리지 않고 AI가 쓰는 가상 마우스와 키보드(macOS). 창 하나에만 이벤트를 보낸다.
 
+## 설치
+
+[릴리스](https://github.com/jikwon-labs/vmouse/releases/latest)에서 `vmouse.zip` 을 받아 풀고, Finder 에서 `vmouse.app` 을 응용 프로그램 폴더로 끌어 옮겨 한 번 연다. AI 에 등록하는 명령과 권한 상태가 나온다. Apple Silicon, macOS 14.2 이상에서 열린다(확인한 것은 macOS 27.2).
+
 ## 쓰는 법
+
+소스로 만들어 쓰려면 아래를 따른다.
 
 ```bash
 ./build.sh                                  # 만들기
@@ -146,3 +152,17 @@ AI 커서는 MCP 로 쓸 때만 보인다. 마지막 동작 뒤 3초쯤 지나�
 - `./vmouse doctor` 는 지금 권한이 있는지 알려 주고, `./vmouse doctor --ask` 는 없는 권한의 맥 창을 띄운다.
 - 목록에 켜져 있는데도 없다고 나오면 서명이 바뀌기 전의 옛 항목이다. `−` 로 빼고 다시 켠다.
 - `build.sh` 는 Apple Development 인증서가 있으면 그것으로 서명해, 다시 빌드해도 권한이 유지된다. 없으면 임시 서명이라 빌드할 때마다 다시 켜야 한다.
+
+## 새 버전 알림
+
+AI 가 vmouse 를 켜면 하루에 한 번 GitHub 의 최신 릴리스를 본다. 지금보다 높으면 AI 가 하던 일을 끝낸 뒤 한 문장으로 알린다. 같은 버전은 일주일에 한 번만 알리고, 스스로 받거나 설치하지 않는다. 보내는 것은 vmouse 의 버전뿐이다.
+
+- `./vmouse version` 은 지금 버전, `./vmouse update` 는 바로 확인, `./vmouse update off` 는 끄기, `on` 은 다시 켜기.
+- 저장소가 비공개인 동안에는 볼 수 있는 계정으로 `gh` 에 로그인한 맥에서만 확인된다.
+- 업데이트는 `vmouse.app` 을 새것으로 바꾸고 AI 세션을 새로 열면 된다. 규칙, 기록, 저장한 작업은 그대로 남는다.
+
+## 배포
+
+`scripts/release.sh 0.9.0` 이 버전 올리기, 시험, 서명과 애플 공증, 커밋과 태그, push, GitHub 릴리스까지 한다. 올리기 전에 한 번 묻는다. `DRY_RUN=1` 을 붙이면 공증까지만 하고 올리지 않는다. 화면 시험은 먼저 가상 맥에서 `test/all.sh screen` 으로 한다. 버전은 `src/Update.swift` 한 곳에만 있다.
+
+Developer ID 인증서와 공증 계정(키체인의 `symboard-notary`)이 있어야 한다.

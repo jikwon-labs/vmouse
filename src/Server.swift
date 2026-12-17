@@ -609,6 +609,9 @@ func runMCP(_ once: ((Ghost, Approver) throws -> String)? = nil) -> Never {
         }
         withExtendedLifetime((idle, stops)) { app.run() }; exit(0)
     }
+    #if !TESTING
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { Update.checkIfDue() }   // 켜자마자 하는 일을 늦추지 않는다
+    #endif
     // 읽기와 실행을 나눠, 허락을 기다리는 동안에도 취소를 받는다
     Thread.detachNewThread {
         while let line = readLine() {
@@ -624,13 +627,16 @@ func runMCP(_ once: ((Ghost, Approver) throws -> String)? = nil) -> Never {
             switch r["method"] as? String {
             case "initialize":
                 if let c = params["clientInfo"] as? [String: Any], let n = c["title"] as? String ?? c["name"] as? String { work.async { Journal.by = String(n.prefix(40)) } } else { work.async { Journal.by = "이름 모를 AI" } }
-                reply("result", ["protocolVersion": params["protocolVersion"] ?? "2025-06-18", "capabilities": ["tools": [:] as [String: Any]], "serverInfo": ["name": "vmouse", "version": "0.8.0"], "instructions": guide] as [String: Any])
+                reply("result", ["protocolVersion": params["protocolVersion"] ?? "2025-06-18", "capabilities": ["tools": [:] as [String: Any]], "serverInfo": ["name": "vmouse", "version": version], "instructions": guide] as [String: Any])
             case "ping": reply("result", [:] as [String: Any])
             case "tools/list": reply("result", ["tools": tools])
             case "tools/call": work.async {
                 approver.reset()
                 if lock.withLock({ () -> Bool in current = "\(id)"; return dropped.contains(current) }) { return }
-                do { reply("result", ["content": try call(params["name"] as? String ?? "", params["arguments"] as? [String: Any] ?? [:], ghost, approver)]) }
+                do {
+                    let out = try call(params["name"] as? String ?? "", params["arguments"] as? [String: Any] ?? [:], ghost, approver)
+                    reply("result", ["content": out + (Update.noteOnce().map { [["type": "text", "text": $0]] } ?? [])])
+                }
                 catch { reply("result", ["isError": true, "content": [["type": "text", "text": "\(error)"]]] as [String: Any]) }
                 lock.withLock { current = "" }
             }

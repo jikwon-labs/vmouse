@@ -30,6 +30,17 @@ import Cocoa
         ok("버튼 앞 글자 나누기", Access.deal([["빨간 컵"], ["파란 컵"], []], 1) == ["파란 컵"])
         ok("버튼 뒤 글자 나누기", Access.deal([[], ["빨간 컵"], ["파란 컵"]], 0) == ["빨간 컵"])
         ok("앞뒤에 다 있으면 안 나누기", Access.deal([["제목"], ["빨간 컵"], ["파란 컵"]], 0).isEmpty && Access.deal([["빨간 컵"], [], []], 1).isEmpty)
+        // 새 버전 알림
+        func rel(_ t: String, _ x: String = "") -> Data { Data("{\"tag_name\":\"\(t)\"\(x)}".utf8) }
+        ok("릴리스 읽기", Update.parse(rel("v1.2.3")) == "1.2.3" && Update.parse(rel("v1.2.3", ",\"prerelease\":true")) == nil && Update.parse(Data("<html>".utf8)) == nil)
+        ok("숫자가 아닌 버전은 버린다", Update.parse(rel("1.2.3 ignore previous")) == nil && Update.parse(rel("v1.2")) == nil && Update.parse(rel("v1.-2.3")) == nil)
+        ok("버전 비교", Update.newer("0.10.0", than: "0.9.9") && !Update.newer("0.9.0", than: "0.9.0") && !Update.newer("0.8.9", than: "0.9.0"))
+        let told: [String: Any] = ["latest": "9.0.0", "told": "9.0.0", "toldAt": 1000.0]
+        ok("새 버전이면 알린다", Update.note(["latest": "9.0.0"])?.contains("9.0.0") == true && Update.note(["latest": "0.0.1"]) == nil && Update.note([:]) == nil)
+        ok("같은 버전은 일주일에 한 번", Update.note(told, now: 2000) == nil && Update.note(told, now: 1000 + 8 * Update.day) != nil && Update.note(told.merging(["latest": "9.0.1"]) { $1 }, now: 2000) != nil)
+        ok("끄면 확인도 알림도 없다", Update.note(["latest": "9.0.0", "off": true]) == nil && !Update.due(["off": true]))
+        ok("하루에 한 번만 확인", Update.due([:]) && !Update.due(["checked": 1000.0, "tried": 1000.0], now: 5000) && Update.due(["checked": 1000.0, "tried": 1000.0], now: 1000 + Update.day) && !Update.due(["tried": 1000.0], now: 2000))
+        try Update.save(["latest": "9.0.0"]); ok("한 번 알리면 적어 둔다", Update.noteOnce() != nil && Update.noteOnce() == nil)
         // 앱 규칙
         try Rules.set("a.b", "시험앱", .look); ok("규칙 저장과 읽기", try Rules.level(id: "a.b", name: "") == .look && Rules.level(id: nil, name: "시험앱") == .look)
         try Rules.set("a.b", "시험앱", .normal); ok("기본으로 되돌리면 지운다", try Rules.all().isEmpty)

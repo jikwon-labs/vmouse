@@ -1,6 +1,7 @@
 import Cocoa
 setvbuf(stdout, nil, _IOLBF, 0)
 if CommandLine.arguments.dropFirst().first == "mcp" { runMCP() }
+if CommandLine.arguments.count == 1, Bundle.main.bundlePath.hasSuffix(".app"), getppid() == 1 { runSetup() }   // Finder 에서 열었다
 // 권한이 있는지 알려 주고, --ask 를 주면 없는 권한의 맥 창을 띄운다
 if CommandLine.arguments.dropFirst().first == "doctor" {
     let keys = CGPreflightPostEventAccess(), screen = CGPreflightScreenCaptureAccess()
@@ -22,6 +23,9 @@ case "rules":
     let l = Array(CommandLine.arguments.dropFirst(2)); runMCP { g, v in try rules(l.first, l.dropFirst().first, g, v) }
 case "log":
     let l = Array(CommandLine.arguments.dropFirst(2)), d = l.first.flatMap(Int.init); print(Journal.text(days: min(30, d ?? 1), app: (d == nil ? l : Array(l.dropFirst())).first ?? "")); exit(0)
+case "version", "--version": print(version); exit(0)
+case "update":
+    do { print(try Update.command(CommandLine.arguments.dropFirst(2).first)); exit(0) } catch { print("오류: \(error)"); exit(1) }
 default: break
 }
 var a = Array(CommandLine.arguments.dropFirst())
@@ -57,7 +61,7 @@ do {
     case "scroll": try m().scroll(CGPoint(x: try n(1), y: try n(2)), dx: Int32(try n(3)), dy: Int32(try n(4)), mods: mods)
     case "shot": guard a.count > 1 else { throw VMError("파일 경로가 필요합니다") }; try shot(try window(UInt32(try n(0))), to: a[1])
     case "release": try m().release()
-    default: print("windows | read W [QUERY] | move|click W X Y | drag W X Y X2 Y2 | scroll W X Y DX DY | release W | shot W FILE | doctor [--ask] | run [NAME [값이름=내용 ...]] | rules [APP [묻기|보기만|금지|기본]] | log [DAYS] [APP] | mcp")
+    default: print("windows | read W [QUERY] | move|click W X Y | drag W X Y X2 Y2 | scroll W X Y DX DY | release W | shot W FILE | doctor [--ask] | run [NAME [값이름=내용 ...]] | rules [APP [묻기|보기만|금지|기본]] | log [DAYS] [APP] | version | update [on|off] | mcp")
     }
     // 보내자마자 끝나면 마지막 이벤트가 버려진다. 드래그는 놓은 뒤 앱이 앞으로 나올 수 있어 더 기다린다.
     guardFront?.finish(after: cmd == "drag" ? 700 : 150)
