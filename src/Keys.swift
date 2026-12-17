@@ -20,7 +20,7 @@ enum Keys {
 
 /// 지금 글자를 받는 자리. 접근성으로 알 수 있는 만큼만 채운다.
 struct Focus { let el: AXUIElement, role: String, sub: String, name: String, web: Bool, shell: Bool   // shell 은 웹 터미널(xterm)의 입력칸
-    var text: Bool { ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) }
+    var text: Bool { ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) || (web && role == "AXIncrementor") }   // 크롬은 숫자 칸과 날짜 칸을 Incrementor 로 알려 준다
     var secret: Bool { sub == "AXSecureTextField" }
     var search: Bool { let n = name.lowercased(); return sub == "AXSearchField" || role == "AXSearchField" || ["검색", "찾기", "주소", "search", "find", "address", "url", "filter"].contains { n.contains($0) } }
     var terminal: Bool { shell || ["terminal", "터미널", "ターミナル", "终端", "終端"].contains { name.lowercased().hasPrefix($0) } }
@@ -38,7 +38,8 @@ extension Access {
         let a = AXUIElementCreateApplication(w.pid); AXUIElementSetMessagingTimeout(a, 1.5)
         guard let v = get(a, "AXFocusedUIElement"), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
         let e = v as! AXUIElement
-        if let id = windowID(e), id != w.id { throw VMError("the keyboard focus of \(w.app) is in another window (\(id)); click a field in window \(w.id) first or pass element") }
+        // 시트 안의 칸은 창 번호가 본창과 다르고, 맥이 따로 띄우는 저장 창의 칸은 화면 목록에 없는 번호를 갖는다. 다른 보통 창일 때만 막는다
+        if let id = windowID(e), id != w.id, !inSheet(e), listWindows(only: id).contains(where: { $0.id == id && $0.onScreen }) { throw VMError("the keyboard focus of \(w.app) is in another window (\(id)); click a field in window \(w.id) first or pass element") }
         return focus(of: e)
     }
     /// 요소에 글자 커서를 둔다. 됐는지 다시 읽어서 확인한다.
@@ -56,7 +57,7 @@ extension Access {
         for _ in 0..<30 { usleep(15_000); let n = value(e); same = n == v ? same + 1 : 0; v = n; if same >= (v == before ? 12 : 3) { break } }
         return v
     }
-    static func value(_ e: AXUIElement) -> String? { get(e, "AXValue") as? String }
+    static func value(_ e: AXUIElement) -> String? { let v = get(e, "AXValue"); return v as? String ?? (get(e, "AXRole") as? String == "AXIncrementor" ? (v as? NSNumber)?.stringValue : nil) }
     static func selectAll(_ e: AXUIElement) -> Bool {
         let n = (value(e) ?? "").utf16.count; if n == 0 { return true }
         var r = CFRange(location: 0, length: n); guard let v = AXValueCreate(.cfRange, &r) else { return false }
@@ -68,9 +69,11 @@ extension Access {
     static func menuName(_ w: Win, key: String, mods: CGEventFlags) -> String? {
         guard mods.contains(.maskCommand), key.count == 1, let bar = get(AXUIElementCreateApplication(w.pid), "AXMenuBar"), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
         let want = (mods.contains(.maskShift) ? 1 : 0) | (mods.contains(.maskAlternate) ? 2 : 0) | (mods.contains(.maskControl) ? 4 : 0), end = Date().addingTimeInterval(2)
+        // ⌘⇧/ 는 메뉴에 "?" 로 적혀 있다. ⇧ 를 글자에 넣어 적은 것과 따로 적은 것을 모두 본다
+        let up = mods.contains(.maskShift) ? Keys.shifted.first { $0.value == key }?.key : nil
         func go(_ e: AXUIElement, _ d: Int) -> String? {
             guard d < 7, Date() < end else { return nil }
-            if let c = get(e, "AXMenuItemCmdChar") as? String, c.lowercased() == key, (get(e, "AXMenuItemCmdModifiers") as? NSNumber)?.intValue == want { return get(e, "AXTitle") as? String }
+            if let c = (get(e, "AXMenuItemCmdChar") as? String)?.lowercased(), c == key || c == up, let m = (get(e, "AXMenuItemCmdModifiers") as? NSNumber)?.intValue, m == want || (c == up && m == want & ~1) { return get(e, "AXTitle") as? String }
             for k in get(e, "AXChildren") as? [AXUIElement] ?? [] { if let f = go(k, d + 1) { return f } }
             return nil
         }
@@ -138,8 +141,9 @@ extension Access {
     }
     /// Enter 를 누르면 눌리는 대화상자 기본 버튼의 이름.
     static func defaultButton(_ w: Win) -> String? {
-        guard let win = (get(AXUIElementCreateApplication(w.pid), "AXWindows") as? [AXUIElement])?.first(where: { windowID($0) == w.id }), let b = get(win, "AXDefaultButton"), CFGetTypeID(b) == AXUIElementGetTypeID() else { return nil }
-        return get(b as! AXUIElement, "AXTitle") as? String
+        // 시트나 경고 창이 떠 있으면 Enter 는 그쪽으로 간다
+        let tops = dialogs(of: w).compactMap { root($0) } + (root(w).map { sheets(of: $0) + [$0] } ?? [])
+        return tops.lazy.compactMap { t in get(t, "AXDefaultButton").flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? get($0 as! AXUIElement, "AXTitle") as? String : nil } }.first
     }
 }
 
@@ -178,7 +182,7 @@ extension VMouse {
     func wake() throws {
         // 명령을 치는 곳에는 쓰지 않는다. 글자와 Enter 만으로 무엇이든 실행할 수 있다
         let id = NSRunningApplication(processIdentifier: win.pid)?.bundleIdentifier ?? ""
-        if ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "com.stablyai.orca"].contains(id) {
+        if ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "com.stablyai.orca", "dev.warp.Warp-Preview", "co.zeit.hyper", "org.tabby", "com.raphaelamorim.rio", "com.cmuxterm.app"].contains(id) {
             throw VMError("vmouse does not type into terminal apps (\(win.app)); use a shell tool") }
         if userTyping(within: 2) { throw VMError("the user is typing in \(win.app) right now; nothing was typed. Try again later") }
         Sky.tell(window: win.id, active: true, pid: win.pid); wait(30)
@@ -193,8 +197,8 @@ extension VMouse {
     /// web: 크롬 계열은 이모지 하나만 든 키 신호를 버릴 때가 있다(한글 자판에서 실측). 이모지는 속으로 여러 칸이라 한 칸씩 나눠 보내면 들어간다.
     func type(_ text: String, into e: AXUIElement?, web: Bool, stop: () -> Bool) throws {
         var parts: [String] = []
-        for c in text.replacingOccurrences(of: "\r\n", with: "\n") {   // 긴 글은 묶어서 보낸다(이벤트 하나에 20칸까지)
-            if c != "\n", text.count > 200, !(web && String(c).utf16.count > 1), let l = parts.last, l != "\n", !(web && l.count == 1 && l.utf16.count > 1), l.utf16.count + String(c).utf16.count <= 20 { parts[parts.count - 1].append(c) } else { parts.append(String(c)) }
+        for c in text.replacingOccurrences(of: "\r\n", with: "\n") {   // 20자가 넘으면 묶어서 보낸다(이벤트 하나에 20칸까지). 한 글자씩과 똑같이 들어가고 3배 빠르다(실측). 짧은 글은 전화번호처럼 칠 때마다 모양을 바꾸는 칸일 수 있어 한 글자씩 친다
+            if c != "\n", text.count > 20, !(web && String(c).utf16.count > 1), let l = parts.last, l != "\n", !(web && l.count == 1 && l.utf16.count > 1), l.utf16.count + String(c).utf16.count <= 20 { parts[parts.count - 1].append(c) } else { parts.append(String(c)) }
         }
         var done = 0
         for (i, p) in parts.enumerated() {

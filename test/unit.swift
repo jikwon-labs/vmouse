@@ -14,8 +14,19 @@ import Cocoa
         ok("짧은 주소는 그대로", Access.describe(.init(web: ["홈 | https://a.kr/b?c=1"]), w, query: "", limit: 9).hasSuffix("홈 | https://a.kr/b?c=1"))
         ok("사이트 확인은 원래 주소로", Access.site(r) == "service.shopby.co.kr")
         // 허락 버튼 이름
-        for n in ["보내기", "삭제", "Send", "로그인"] { ok("묻는 이름 \(n)", Risk.asks(n, "Button")) }
-        for n in ["전체 화면 나가기", "저장", "Sender"] { ok("안 묻는 이름 \(n)", !Risk.asks(n, "Button")) }
+        for n in ["보내기", "삭제", "Send", "로그인", "주문 취소", "예약 취소", "방문 기록 지우기", "휴지통 비우기", "장바구니 비우기", "기기 제거", "차단", "회원가입", "강제 종료", "결제 내역 삭제", "게시물 삭제", "Cancel order", "Cancel my subscription", "Confirm order", "Clear history", "Replace", "Sign up", "Restart", "Shut Down", "Revoke access", "Force push", "등록", "공유하기", "댓글", "Share", "Invite", "Commit changes"] { ok("묻는 이름 \(n)", Risk.asks(n, "Button")) }
+        for n in ["전체 화면 나가기", "저장", "Sender", "취소", "Cancel", "게시판", "자유 게시판", "게시글 목록", "동의어", "삭제됨", "로그인 상태 유지", "배포 기록", "결제 내역", "구매 내역 보기", "허용 안 함", "전송 속도", "Blog post", "Remove filter", "Reset zoom", "상품 등록 안내", "공유 폴더", "Share of market", "Comments", "지우개", "비우기", "Clear"] { ok("안 묻는 이름 \(n)", !Risk.asks(n, "Button")) }
+        ok("가리고 찾은 위험한 말", Risk.gist("결제 내역 삭제하기", 24).contains("삭제"), Risk.gist("결제 내역 삭제하기", 24))
+        // AI 가 준 값
+        func tidy(_ n: String, _ a: [String: Any]) -> [String: Any] { (try? Args.tidy(n, a)) ?? ["거절": true] }
+        ok("터무니없이 큰 수 거절", ["count", "element", "limit", "window_id"].allSatisfy { k in fails("normal range") { _ = try Args.tidy("click", ["x": 1, "y": 1, k: 1e30]) } } && fails("normal range") { _ = try Args.tidy("drag", ["from_element": 1, "to_element": Double.infinity]) })
+        ok("글자로 적은 숫자", tidy("click", ["element": "[12]", "window_id": "7"])["element"] as? NSNumber == 12)
+        ok("버튼 이름의 대소문자", tidy("click", ["find": "a", "button": "Right"])["button"] as? String == "right" && fails("button must be") { _ = try Args.tidy("click", ["find": "a", "button": "오른쪽"]) })
+        ok("글자로 적은 보조키", tidy("click", ["find": "a", "modifiers": "cmd+shift"])["modifiers"] as? [String] == ["cmd", "shift"] && fails("hyper") { _ = try Args.tidy("click", ["find": "a", "modifiers": ["hyper"]]) })
+        ok("묶음의 잘못된 동작을 먼저 찾기", fails("step 2") { _ = try Args.tidy("steps", ["steps": [["action": "click", "find": "a"], ["action": "type", "find": "b"]]]) })
+        func key(_ k: String, _ m: [String] = []) -> String { (try? Keys.parse(k, m)).map { ($0.mods.sorted() + [$0.key]).joined(separator: " ") } ?? "모름" }
+        for (k, want) in [("cmd+s", "cmd s"), ("cmd+shift+P", "cmd shift p"), ("cmd++", "cmd shift ="), ("cmd+?", "cmd shift /"), ("cmd+}", "cmd shift ]"), ("+", "shift ="), ("⌘S", "cmd s"), ("page_down", "pagedown"), ("ArrowDown", "down"), ("enter", "enter"), ("-", "-"), ("cmd+-", "cmd -"), ("없는키", "모름")] { ok("키 \(k)", key(k) == want, key(k)) }
+        ok("보조키를 따로 준 것과 합치기", key("cmd+?", ["cmd"]) == "cmd shift /")
         // 같은 줄의 글자로 고르는 동작의 저장과 기록
         let step: [String: Any] = ["action": "click", "find": "수정", "role": "Button", "near": "양말"]
         _ = try Routine.save("수정", blocks: [["app": "Chrome", "steps": [step]]], last: 1, inputs: ["상품": "양말"], expect: nil)

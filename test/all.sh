@@ -17,7 +17,7 @@ if [ "$mode" = screen ]; then
   [ "$(sysctl -n kern.hv_vmm_present)" = 1 ] || [ "$VMOUSE_HERE" = 1 ] || { echo "화면 시험은 가상 맥에서 돌립니다. 이 맥에서 꼭 돌리려면 VMOUSE_HERE=1"; exit 1; }
   ./vmouse doctor || { echo "권한이나 시스템 함수가 없어 화면 시험을 하지 않습니다"; exit 1; }
   FROM=$(date '+%Y-%m-%d %H:%M:%S')
-  for t in ${*:-drop menu typing web keys first steps form type save approve safety keep}; do one "$t" 300 python3 "test/$t.py"; done
+  for t in ${*:-drop menu typing web keys first steps form type save approve safety keep dialogs hard}; do one "$t" 300 python3 "test/$t.py"; done
   one focus 120 python3 test/focus.py "$FROM"
 else echo "화면 시험은 하지 않았습니다. 가상 맥에서 test/all.sh screen"; fi
 [ ${#bad[@]} = 0 ] && echo "모두 통과" || { echo "실패: ${bad[*]}"; exit 1; }

@@ -25,8 +25,10 @@ def wins(q): return json.loads(subprocess.check_output(['./vmouse','windows',q])
 U=None
 try:
     W=user.until(lambda:[w for w in wins(CH) if w['layer']==0 and w['height']>200][0]['window_id']); X=user.until(lambda:wins('target')[0]['window_id']); time.sleep(3); U=user.up()
-    with Typist() as k: time.sleep(1); seen=user.typed()
-    ok('시험 준비: 그냥 치면 다 들어감',k.sent==k.got and len(k.got)>5 and seen<.9,(k.sent,k.got,round(seen,2)))
+    # 이 시계는 이어서 쳐도 1초 가까이 늦게 바뀌기도 한다. 그래서 시작한 뒤에 친 것으로 잡혔는지만 본다
+    began=time.time()
+    with Typist() as k: time.sleep(1); seen=user.typed(); spent=time.time()-began
+    ok('시험 준비: 그냥 치면 다 들어감',k.sent==k.got and len(k.got)>5 and seen<spent,(k.sent,k.got,round(seen,2),round(spent,2)))
     with Typist() as k:
         r=[tool('click',window_id=W,find='수정',near=n) for n in ('양말','모자','양말 세트')]+[tool('click',window_id=X,find='Press') for _ in range(3)]+[tool('read',window_id=W),tool('scroll',window_id=W,x=300,y=300,dy=-200),tool('drag',window_id=X,path=[[200,200],[300,250]])]
     ok('치는 동안 누르기, 읽기, 끌기',k.sent==k.got and all('posted' in x for x in r[:6]),(k.lost,[x[:60] for x in r[:6]]))

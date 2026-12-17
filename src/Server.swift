@@ -41,7 +41,7 @@ private let stepKinds = ["click", "type", "key", "scroll", "drag", "wait"]
 private let tools = [
     tool("windows", "List windows. Only needed when an app has several windows; otherwise give app to steps or read.", ["app": note("string", "part of the app name or window title")]),
     tool("read", "Read a window, given as app or window_id, through accessibility: desktop controls and web page elements, each with a number, name, value and position. Use this before screenshot. When accessibility is poor, a screenshot is returned with it automatically.",
-         ["app": appP, "window_id": wid, "query": note("string", "only elements whose name, value, role or HTML id contains this; also finds elements scrolled out of view"), "limit": int]),
+         ["app": appP, "window_id": wid, "query": note("string", "only elements whose name, value, role or HTML id contains this; also finds elements scrolled out of view"), "element": note("integer", "return the whole text of this one element, when it was shortened with …"), "limit": int]),
     tool("screenshot", "Picture of one window, even when covered. Only for what read cannot tell: images, canvas, layout. Image pixels equal x/y. For small text give region to get that part enlarged.", ["app": appP, "window_id": wid, "region": ["type": "array", "items": num, "minItems": 4, "maxItems": 4, "description": "[x, y, width, height] in window coordinates"] as [String: Any]]),
     tool("click", "Click an element from read, or x/y from a screenshot, without moving the user's pointer. Posted does not mean it worked: check with read.", ["element": elem, "find": findP, "role": roleP, "near": nearP, "window_id": wid, "x": num, "y": num, "button": btn, "count": ["type": "integer", "minimum": 1, "maximum": 3], "modifiers": modsP, "menu": menuP, "app": appP, "ask": askP]),
     tool("drag", "Press, move, release. Give from_element and to_element, or window_id and path.", ["from_element": elem, "to_element": elem, "window_id": wid, "path": ["type": "array", "minItems": 2, "items": ["type": "array", "items": num, "minItems": 2, "maxItems": 2]] as [String: Any], "button": btn, "modifiers": modsP, "duration_ms": num, "ask": askP]),
@@ -67,11 +67,12 @@ private let tools = [
 private func short(_ s: String, _ n: Int) -> String { let t = s.split(whereSeparator: \.isNewline).joined(separator: " "); return t.count > n ? t.prefix(n - 1) + "…" : t }
 
 /// 앱 이름으로 맨 앞 창을 찾는다. 창이 없으면 사용자의 화면을 바꾸지 않고 뒤에서 앱을 연다.
-private func locate(_ name: String) throws -> Win {
+private func locate(_ name: String, sheet: Bool = false) throws -> Win {
     let q = name.trimmingCharacters(in: .whitespacesAndNewlines); guard !q.isEmpty else { throw VMError("app is empty") }
     func same(_ s: String?) -> Bool { s?.compare(q, options: .caseInsensitive) == .orderedSame }
-    func front() throws -> Win? {
-        let ws = listWindows().filter { $0.layer == 0 && $0.app != "vmouse" && $0.frame.width > 60 && $0.frame.height > 60 }
+    func front() throws -> Win? { try top().map { w in sheet ? w : Access.host(of: w) ?? w } }   // 시트가 떠 있으면 시트가 붙은 창을 쓴다. 그 창을 읽으면 시트도 함께 나온다
+    func top() throws -> Win? {
+        let ws = listWindows().filter { ($0.layer == 0 || $0.layer == Access.modal) && $0.app != "vmouse" && $0.frame.width > 60 && $0.frame.height > 60 }
         let pids = Set(NSWorkspace.shared.runningApplications.filter { same($0.localizedName) || same($0.bundleIdentifier) || same($0.bundleURL?.deletingPathExtension().lastPathComponent) }.map(\.processIdentifier))
         if let w = ws.first(where: { same($0.app) || pids.contains($0.pid) }) { return w }
         let part = ws.filter { $0.app.localizedCaseInsensitiveContains(q) }, apps = Set(part.map(\.app))
@@ -79,7 +80,8 @@ private func locate(_ name: String) throws -> Win {
         return part.first
     }
     if let w = try front() { return w }
-    guard let found = installed(q) else { throw VMError("no open window and no installed app named \"\(q)\"; call windows to see what is open") }
+    let running = NSWorkspace.shared.runningApplications.first { $0.activationPolicy != .prohibited && (same($0.localizedName) || same($0.bundleIdentifier) || same($0.bundleURL?.deletingPathExtension().lastPathComponent)) }
+    guard let found = installed(q) ?? running?.bundleURL.flatMap({ $0.pathExtension == "app" ? $0.path : nil }) else { throw VMError(running == nil ? "no open window and no installed app named \"\(q)\"; call windows to see what is open" : "\(q) is running but has no window on this desktop") }
     if try Rules.level(id: Bundle(path: found)?.bundleIdentifier, name: q) == .block { throw Rules.blocked(q) }   // 금지한 앱은 열지도 않는다
     let c = NSWorkspace.OpenConfiguration(); c.activates = false
     if let before = Sky.front() {   // activates = false 여도 스스로 앞으로 나오는 앱이 있다
@@ -91,9 +93,14 @@ private func locate(_ name: String) throws -> Win {
             }
         }
     }
+    if let running {
+        // 숨긴 앱은 열라고 해도 다시 나타나지 않는다. 앞으로 꺼내지 않고 보이게만 한다
+        if Access.unhide(running.processIdentifier) { for _ in 0..<30 { usleep(100_000); if let w = try front() { usleep(200_000); return w } } }
+        if Access.minimized(running.processIdentifier) { throw VMError("the window of \(q) is minimized, and vmouse cannot use minimized windows. Ask the user to bring it back from the Dock") }
+    }
     NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: found), configuration: c)
-    for _ in 0..<80 { usleep(100_000); if let w = try front() { usleep(300_000); return w } }
-    throw VMError("\(q) was opened but shows no window")
+    for _ in 0..<(running == nil ? 80 : 30) { usleep(100_000); if let w = try front() { usleep(300_000); return w } }
+    throw VMError(running == nil ? "\(q) was opened but shows no window" : "\(q) is running but has no window on this desktop. It may be on another desktop or in full screen; ask the user to bring it here")
 }
 private func installed(_ q: String) -> String? {
     func same(_ s: String) -> Bool { s.compare(q, options: .caseInsensitive) == .orderedSame }
@@ -122,7 +129,12 @@ private func titles(_ path: String) -> [String] {
 
 /// steps 한 번 동안 함께 쓰는 것. 화면을 동작마다 다시 읽지 않는다.
 private final class Batch {
-    var seen: [UInt32: Access.Reading] = [:], acted = false
+    private var kept: [UInt32: (reading: Access.Reading, windows: Set<UInt32>)] = [:]; var acted = false
+    private var open: Set<UInt32> { Set(listWindows().filter { $0.pid == win.pid && $0.layer < 101 }.map(\.id)) }
+    /// 앞 동작 때 읽어 둔 화면. 그사이 대화상자 같은 새 창이 떴으면 버린다.
+    func seen(_ id: UInt32) -> Access.Reading? { guard let k = kept[id] else { return nil }; if k.windows != open { kept = [:]; return nil }; return k.reading }
+    func keep(_ id: UInt32, _ r: Access.Reading) { kept[id] = (r, open) }
+    func forget() { kept = [:] }
     var opener: (() throws -> Void)?   // 바로 앞에서 누른 것을 다시 누른다. 허락을 기다리는 사이 닫힌 메뉴를 다시 펼칠 때 쓴다
     let win: Win, patient: Bool   // 저장한 작업은 AI 가 생각하던 시간이 없어 화면이 늦을 수 있으므로 오래 기다린다
     init(_ w: Win, patient: Bool) { win = w; self.patient = patient }
@@ -130,8 +142,20 @@ private final class Batch {
     func patience(_ w: Win) -> Double { patient ? 8 : Access.isBrowser(w) ? 3 : acted ? 1.5 : 0.3 }
 }
 
+/// 웹은 누른 뒤 서버의 답을 받아 화면을 바꾸는 일이 많다. 바뀌어서 멎을 때까지, 바뀌지 않으면 1초까지 기다린다.
+private func rest(_ w: Win, _ before: Int, stop: () -> Bool) {
+    let from = Date(); var last = before, since = from
+    FrontGuard.settle()
+    while Date().timeIntervalSince(from) < 2, !stop() {
+        guard let now = try? window(w.id), now.onScreen else { return }
+        let s = Access.sign(Access.read(now)); if s != last { last = s; since = Date() }
+        if Date().timeIntervalSince(since) > (last == before ? 1 : 0.2) { return }
+        usleep(60_000)
+    }
+}
 /// 한 앱은 한 번에 한 AI 만 조작한다. steps 는 통째로 한 번으로 친다.
-private func call(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ approver: Approver, _ batch: Batch? = nil) throws -> [[String: Any]] {
+private func call(_ name: String, _ raw: [String: Any], _ ghost: Ghost, _ approver: Approver, _ batch: Batch? = nil) throws -> [[String: Any]] {
+    let a = batch == nil ? try Args.tidy(name, raw) : raw   // 묶음 안의 동작은 묶음을 받을 때 이미 다듬었다
     switch name {
     case "routine": return try routine(a, ghost, approver)
     case "rules": return [["type": "text", "text": try rules(a["app"] as? String, a["rule"] as? String, ghost, approver)]]
@@ -206,9 +230,9 @@ private func watchKeys(_ w: Win) {
 /// 이 요청이 건드리는 창. perform 이 창을 고르는 순서와 같아야 규칙을 피해 갈 수 없다.
 private func target(_ name: String, _ a: [String: Any], _ batch: Batch?) throws -> Win? {
     guard stepKinds.contains(name) || ["steps", "read", "screenshot", "move", "release"].contains(name) else { return nil }
-    let key = name == "drag" ? "from_element" : ["click", "scroll", "type", "key"].contains(name) ? "element" : ""
+    let key = name == "drag" ? "from_element" : ["click", "scroll", "type", "key", "read"].contains(name) ? "element" : ""
     if let e = a[key] as? NSNumber { return Access.owner(of: e.intValue).flatMap { try? window($0) } }
-    guard a["window_id"] != nil else { return try (a["app"] as? String).map(locate) }
+    guard a["window_id"] != nil else { return try (a["app"] as? String).map { try locate($0) } }
     guard let id = (a["window_id"] as? NSNumber).flatMap({ UInt32(exactly: $0.doubleValue) }) else { return nil }
     return batch?.win.id == id ? batch!.win : try? window(id)
 }
@@ -293,7 +317,7 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
     func opt(_ k: String) -> Double? { (a[k] as? NSNumber)?.doubleValue }
     func d(_ k: String) throws -> Double { guard let v = opt(k), v.isFinite else { throw VMError("\(k) 가 필요합니다") }; return v }
     func win() throws -> Win {
-        if a["window_id"] == nil, let q = a["app"] as? String { return try locate(q) }
+        if a["window_id"] == nil, let q = a["app"] as? String { return try locate(q, sheet: name == "screenshot") }
         guard let id = UInt32(exactly: try d("window_id")) else { throw VMError("window_id 가 잘못됐습니다") }; return try window(id)
     }
     func image(_ w: Win, _ part: CGRect? = nil, _ scale: CGFloat = 1) throws -> [String: Any] {
@@ -306,12 +330,21 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
         if key == "element", let q = a["find"] as? String, !q.isEmpty {
             let w = try win(), role = a["role"] as? String ?? "", near = a["near"] as? String ?? ""
             // 방금 읽은 화면에 있으면 그것을 쓴다. resolve 가 이름과 위치를 다시 확인하므로 바뀌었으면 새로 읽는다
-            if let r = batch?.seen[w.id] { let l = Access.matches(q, role, name == "type", r, near: near); if l.count == 1, let s = try? Access.resolve(l[0].id) { return s } }
+            if let r = batch?.seen(w.id) {
+                let l = Access.matches(q, role, name == "type", r, near: near)
+                if l.count == 1, var s = try? Access.resolve(l[0].id) {
+                    if !s.web || s.press || s.win.layer >= 101 || name == "type" { return s }
+                    if let e = s.el, Access.reaches(e, s.point, in: s.win).ok { s.clear = true; return s }   // 그사이 모달이 덮었으면 새로 읽어 다시 찾는다
+                }
+            }
             FrontGuard.settle(0.05)
-            let hit = try Access.find(q, role: role, near: near, typing: name == "type", in: w, timeout: batch?.patience(w) ?? 5, stop: { approver.isCancelled }); if Access.owner(of: hit.id) == w.id { batch?.seen[w.id] = hit.reading }
+            let hit = try Access.find(q, role: role, near: near, typing: name == "type", in: w, timeout: batch?.patience(w) ?? 5, stop: { approver.isCancelled }); if Access.owner(of: hit.id) == w.id { batch?.keep(w.id, hit.reading) }
             return try Access.resolve(hit.id)
         }
-        let w = try win(), p = CGPoint(x: try d("x"), y: try d("y")); let c = Access.control(at: p, in: w); return Access.Spot(win: w, point: p, name: c?.name ?? "", role: c?.role ?? "")
+        let w = try win(), p = CGPoint(x: try d("x"), y: try d("y")); let c = Access.control(at: p, in: w)
+        // 시트와 경고 창은 좌표로 줘도 마우스가 먹지 않는다. 그 자리의 버튼을 찾아 접근성으로 누른다
+        if name == "click", w.layer < 101, let n = Access.behind(p, in: w), let s = try? Access.resolve(n.id), s.press { return s }
+        return Access.Spot(win: w, point: p, name: c?.name ?? "", role: c?.role ?? "")
     }
     switch name {
     case "windows":
@@ -333,12 +366,14 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
         return [text("part of window \(w.id) starting at \(Int(r.minX)),\(Int(r.minY)), enlarged \(Int(k))x. Window x = \(Int(r.minX)) + image x / \(Int(k)), y = \(Int(r.minY)) + image y / \(Int(k))"), try image(w, r, k)]
     case "read":
         FrontGuard.settle()
+        if let e = opt("element") { return [text(try Access.whole(Int(e)))] }
         let w = try win(), r = Access.read(w, deep: (a["query"] as? String).flatMap { $0.isEmpty ? nil : $0 }); var body = Access.describe(r, w, query: a["query"] as? String ?? "", limit: max(1, min(1000, Int(opt("limit") ?? 250))))
         if a["window_id"] == nil {
-            let more = listWindows().filter { $0.pid == w.pid && $0.id != w.id && $0.layer == 0 && $0.frame.height > 60 }.map { "\($0.id) \"\(short($0.title, 40))\"" }
+            let more = listWindows().filter { $0.pid == w.pid && $0.id != w.id && ($0.layer == 0 || $0.layer == 3) && $0.frame.height > 60 }.map { "\($0.id) \"\(short($0.title, 40))\"" }
             if !more.isEmpty { body += "\nother windows of this app: " + more.joined(separator: ", ") }
         }
         for m in r.nodes.contains(where: { $0.role == "MenuItem" }) ? [] : Access.menus(of: w) { body += "\nopen menu:\n" + Access.describe(Access.read(m), m, query: "", limit: 80) }
+        for m in Access.dialogs(of: w) { body += "\na dialog of this app is open and blocks its other windows; answer it first:\n" + Access.describe(Access.read(m), m, query: "", limit: 80) }
         if a["window_id"] == nil, (a["query"] as? String ?? "").isEmpty { for k in [Access.shortcuts(w), Access.menuOnly(w)] where !k.isEmpty { body += "\n" + k } }
         guard let why = r.poor else { return [text(body)] }
         let intro = body + "\n\naccessibility is poor in this window: \(why). "
@@ -350,14 +385,14 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
         for (i, s) in list.enumerated() where s["names"] != nil {
             guard s["action"] as? String == "click", let n = s["names"] as? [Any], (1...60).contains(n.count), s["ask"] == nil, s["find"] == nil, s["element"] == nil else { throw VMError("step \(i + 1): names is a list of 1 to 60 controls for click, without find, element or ask; give an action that needs ask its own step. Nothing was done") }
         }
-        let w = try win(), batch = Batch(w, patient: a["patient"] != nil); var done: [String] = []; defer { batch.opener = nil }
+        let w = try win(), batch = Batch(w, patient: a["patient"] != nil); var done: [String] = [], before: Int?; defer { batch.opener = nil }
         for (i, s) in list.enumerated() {
             let kind = s["action"] as! String, what = [kind, (s["names"] as? [Any]).map { "\($0.count) controls" } ?? (s["menu"] as? [Any]).map { $0.map { "\($0)" }.joined(separator: " > ") } ?? s["find"] as? String ?? (s["element"] as? NSNumber).map { "[\($0)]" } ?? s["key"] as? String ?? s["text"] as? String ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
             do {
                 if approver.isCancelled { throw VMError("cancelled") }
                 if kind == "wait" {
                     guard let t = s["text"] as? String, !t.isEmpty else { throw VMError("wait needs text") }
-                    try Access.wait(for: t, in: w, timeout: max(0.1, min(60, (s["timeout"] as? NSNumber)?.doubleValue ?? 10)), stop: { approver.isCancelled }); batch.seen = [:]; done.append("\(i + 1). \(what): appeared")
+                    try Access.wait(for: t, in: w, timeout: max(0.1, min(60, (s["timeout"] as? NSNumber)?.doubleValue ?? 10)), stop: { approver.isCancelled }); batch.forget(); done.append("\(i + 1). \(what): appeared")
                 } else if let names = (s["names"] as? [Any])?.map({ "\($0)" }) {
                     for (k, q) in names.enumerated() {
                         var args = s; args["names"] = nil; args["find"] = q; args["window_id"] = args["window_id"] ?? Int(w.id)
@@ -369,6 +404,7 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
                     }
                     done.append("\(i + 1). clicked " + names.joined(separator: ", "))
                 } else {
+                    if i == list.count - 1, a["then_read"] != nil, Access.isBrowser(w) { before = Access.sign(batch.seen(w.id) ?? Access.read(w)) }
                     var args = s; args["window_id"] = args["window_id"] ?? Int(w.id)
                     let out = try call(kind, args, ghost, approver, batch).first?["text"] as? String ?? ""; batch.acted = true
                     batch.opener = kind == "click" && args["menu"] == nil ? { _ = try call(kind, args, ghost, approver, batch) } : nil
@@ -382,6 +418,7 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
             }
         }
         var out = [text("all \(list.count) steps were posted to window \(w.id)\n" + done.joined(separator: "\n") + (a["then_read"] == nil ? "\ncheck the result with read" : ""))]
+        if let before { rest(w, before, stop: { approver.isCancelled }) }
         if let q = a["then_read"] as? String { out += try call("read", ["window_id": Int(w.id), "query": q], ghost, approver) }
         return out
     default: break
@@ -392,14 +429,14 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
     let ask = (a["ask"] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
     /// 허락이 필요하면 커서 옆에 물어본다. 허락한 뒤에는 대상이 그대로인지 다시 확인한다.
     func permit(_ s: Access.Spot, _ again: () throws -> Access.Spot) throws -> Access.Spot {
-        let risky = b == .left && Risk.asks(s.name, s.role)
+        let risky = b == .left && Risk.asks(s.name, s.role) && !Risk.harmless(s.name, in: s.win)
         guard ask != nil || risky else { return s }
         // 묻는 동안 메뉴를 펼쳐 두면 사용자의 키보드를 쥐고 있게 된다. 닫고 물은 뒤, 메뉴를 펼친 클릭을 다시 하고 같은 이름의 항목을 찾는다
         let open = batch.map { !Access.menus(of: $0.win).isEmpty } ?? false
         if open, let batch { guard batch.opener != nil else { throw VMError("This needs the user's permission, but a menu is open and would hold their keyboard meanwhile. Nothing was done. Open it and pick the item in one steps call, with find for the item.") }; closeMenus(batch.win) }
         // AI 가 적은 설명에 위험한 버튼 이름이 빠져 있으면 덧붙여, 실제로 무엇을 누르는지 사용자가 알게 한다
         try consent(ask.map { short($0, 46) + (risky && !$0.contains(s.name) ? " ('\(Risk.gist(s.name, 14))' 누르기)" : "") } ?? "'\(Risk.gist(s.name, 24))' 누를까요?", s)
-        let back = open; if back, let batch { batch.seen = [:]; try batch.opener?() }
+        let back = open; if back, let batch { batch.forget(); try batch.opener?() }
         let now = try again()
         guard now.name == s.name, now.role == s.role, now.win.id == s.win.id || (back && now.win.pid == s.win.pid && now.win.layer > 0) else { throw VMError("The window changed while waiting for permission, so nothing was done. Call read again.") }
         return now
@@ -424,7 +461,8 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
             let got = try Access.focused(m.win)
             guard let got, CFEqual(got.el, e) || (Access.focus(of: e).text && got.text) else { throw VMError("the keyboard focus could not be put on \"\(s.name)\"") }
         }
-        let f = try Access.focused(m.win)
+        // 커서를 둔 것을 확인한 칸이면 그 칸을 쓴다. 시트의 칸은 창 번호가 달라 다른 창의 것으로 보이기도 한다
+        let f = try s?.el.flatMap { Access.holds($0, m.win) ? Access.focus(of: $0) : nil } ?? Access.focused(m.win)
         try refuse(f); return f
     }
     /// 키보드 동작 때 커서를 둘 곳. 글자를 가리지 않게 칸의 오른쪽 끝에 둔다.
@@ -457,7 +495,19 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
         guard e == .success || e == .cannotComplete else { throw VMError("the menu item \"\(shown)\" did not respond") }   // 대화상자를 띄우는 항목은 답이 늦어 cannotComplete 가 온다
         usleep(150_000); return [text("chose menu \(shown) in \(w.app) window \(w.id); check the result with read")]
     case "click":
-        let n = Int(opt("count") ?? 1), s = try permit(try spot("element")) { try spot("element") }, menuish = s.win.layer < 101 && (b == .right || opensMenu(s.el))
+        let n = Int(opt("count") ?? 1), s = try permit(try Access.aim(try spot("element"))) { try Access.aim(try spot("element")) }, menuish = s.win.layer < 101 && (b == .right || opensMenu(s.el))
+        if s.press, let e = s.el {
+            guard b == .left, n == 1, mods.isEmpty else { throw VMError("\"\(Access.brief(s.name, 60))\" can only be pressed once with the left button, without modifiers; nothing was done") }
+            // 메뉴나 대화상자를 여는 버튼은 닫힐 때까지 답이 안 온다. 오래 기다리지 않는다
+            AXUIElementSetMessagingTimeout(e, 0.5); defer { AXUIElementSetMessagingTimeout(e, 0) }; var got = AXError.success; let there = Set(listWindows().filter { $0.pid == s.win.pid }.map(\.id))
+            try run(s.win, s.point, "클릭", still: true, opens: opensMenu(e)) { m in m.onMark?(.down(.left)); got = AXUIElementPerformAction(e, "AXPress" as CFString); m.onMark?(.up) }
+            guard got == .success || got == .cannotComplete else { throw VMError("\"\(s.name)\" did not respond, so nothing was pressed") }
+            if opensMenu(e) { watchKeys(s.win); for _ in 0..<20 where Access.menus(of: s.win).isEmpty { usleep(20_000) } } else {
+                usleep(80_000)   // 시트가 접히는 동안 그 앱은 클릭을 버린다. 다 접힐 때까지 기다린다
+                for _ in 0..<25 where s.role == "Button" && !s.web && Set(listWindows().filter { $0.pid == s.win.pid }.map(\.id)).isSuperset(of: there) { usleep(20_000) }
+            }
+            return [text("pressed \"\(Access.brief(s.name, 60))\" in \(s.win.app) window \(s.win.id); check the result with read")]
+        }
         try run(s.win, s.point, b == .right ? "우클릭" : b == .middle ? "가운데 클릭" : n > 1 ? "더블클릭" : "클릭", fast: s.el != nil && !s.web, still: true, opens: menuish) { m in
             try m.click(s.point, b, count: n, mods: mods, primer: s.win.layer == 0, quick: batch != nil && VMouse.isWarm(s.win.id), fast: s.el != nil && !s.web) { try Access.latest(s) }
             // 메뉴는 고르면 닫힌다. 아직 열려 있으면 클릭을 놓친 것이라 다시 누른다(하위 메뉴 항목은 다시 눌러도 그대로다)
@@ -467,7 +517,7 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
         // 메뉴는 조금 늦게 뜬다. 마지막 동작일 때 놓치면 펼친 채로 남으므로 뜰 때까지 본다
         if menuish { watchKeys(s.win); for _ in 0..<20 where Access.menus(of: s.win).isEmpty { usleep(20_000) } }
         if let e = s.el, Access.get(e, "AXRole") as? String == "AXSlider", Access.focus(of: e).web { return [text("clicked the slider \"\(s.name)\" in window \(s.win.id). \(lag)")] }
-        return [text("posted click to \(s.win.app) window \(s.win.id)\(s.name.isEmpty ? "" : " on \"\(s.name)\""); check the result with read")]
+        return [text("posted click to \(s.win.app) window \(s.win.id)\(s.name.isEmpty ? "" : " on \"\(Access.brief(s.name, 60))\""); check the result with read")]
     case "drag":
         var w: Win, path: [CGPoint]
         func ends() throws -> (Access.Spot, Access.Spot) {
@@ -499,6 +549,7 @@ private func perform(_ name: String, _ a: [String: Any], _ ghost: Ghost, _ appro
     case "scroll":
         let s = try spot("element"); func wheel(_ k: String) -> Int32 { Int32(max(-20_000, min(20_000, opt(k) ?? 0))) }
         try run(s.win, s.point, "스크롤") { try $0.scroll(s.point, dx: wheel("dx"), dy: wheel("dy"), mods: mods) }
+        if Access.isBrowser(s.win) { FrontGuard.calm = 0.5 }
         return [text("posted scroll to \(s.win.app) window \(s.win.id); check the result with read")]
     case "type":
         guard let t = a["text"] as? String else { throw VMError("text 가 필요합니다") }

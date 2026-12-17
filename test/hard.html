@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf-8><title>hard</title><style>body{font:16px sans-serif;margin:16px;width:700px}section{border-bottom:1px solid #ccc;padding:8px 0;position:relative;min-height:24px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);margin:-1px}.sw{display:inline-block;width:44px;height:22px;background:#888;border-radius:11px;vertical-align:middle}#cov{position:absolute;left:0;top:0;width:300px;height:100%;background:#fdd}.w{width:170px}</style>
+<p id=o>기록 -</p>
+<section><button onclick="L('가려진 버튼')">가려진단추</button><div id=cov onclick="L('덮개')">덮개</div></section>
+<section class=w>앞글자가조금있고 <a href="#x" onclick="L('줄바꿈 링크');return false">길게 이어지는 링크 글</a> 뒤</section>
+<section><label><input type=checkbox class=sr id=c1 onchange="L('토글 '+c1.checked)"><span class=sw></span> 알림받기</label></section>
+<section><button onclick="setTimeout(()=>L('늦음300'),300)">늦게300</button><button onclick="setTimeout(()=>L('늦음900'),900)">늦게900</button><button onclick="setTimeout(()=>{m.hidden=false},200)">창열기</button></section>
+<section><button onclick="L('뒤 확인')">확인</button> <span onclick="L('span')" style="cursor:pointer">글자단추</span></section>
+<section><p id=lp></p></section>
+<section><input id=nu type=number aria-label=수량 oninput="L('수량 '+nu.value)"> <input id=dt type=date aria-label=날짜 onchange="L('날짜 '+dt.value)"> <textarea id=ta aria-label=본문 oninput="n++;L('본문 '+ta.value.length+' '+(ta.value===want))"></textarea></section>
+<div id=m hidden style="position:fixed;inset:0;background:#0008;z-index:9"><div style="background:#fff;margin:200px auto;width:200px;padding:20px"><p>정말 할까요</p><button onclick="L('모달 확인');m.hidden=true">확인</button></div></div>
+<div id=big></div>
+<script>let n=0,want='가나다라마바사 abc 123 '.repeat(10);function L(t){o.textContent='기록 '+t}lp.textContent='가나다라마바사아자차 '.repeat(20)+'숨은끝말'
+let h='';for(let i=0;i<2500;i++)h+=`<div><b>상품 ${i}</b> <button onclick="L('수정 ${i}')">수정 ${i}</button></div>`;big.innerHTML=h+'<button onclick="L(\'끝\')">끝단추</button>'</script>

@@ -137,7 +137,7 @@ func flags(_ mods: [String]) throws -> CGEventFlags {
     for m in mods { switch m.lowercased() {
         case "cmd", "command": f.insert(.maskCommand); case "shift": f.insert(.maskShift)
         case "alt", "option": f.insert(.maskAlternate); case "ctrl", "control": f.insert(.maskControl)
-        default: throw VMError("모르는 보조키 \(m)") } }
+        default: throw VMError("unknown modifier \"\(m)\"; use cmd, shift, alt or ctrl") } }
     return f
 }
 
@@ -172,6 +172,7 @@ final class FrontGuard {
     private let before: (psn: [UInt8], pid: pid_t)?, target: pid_t, window: UInt32?
     private var running = true; private(set) var restored = 0
     private static var last: FrontGuard?, acted = Date.distantPast
+    static var calm = 0.0   // 방금 한 동작이 멎는 데 더 걸리면 그 시간. 브라우저는 스크롤을 미끄러지듯 옮긴다
     private let done = DispatchSemaphore(value: 0)
     init(target: pid_t) {
         self.target = target
@@ -236,7 +237,7 @@ final class FrontGuard {
         DispatchQueue.global().asyncAfter(deadline: .now() + ms / 1000) { [self] in running = false }
     }
     /// 방금 한 동작이 화면에 나타날 시간을 준다. 읽기와 캡처 앞에서 부른다.
-    static func settle(_ s: Double = 0.15) { let left = s - Date().timeIntervalSince(acted); if left > 0, left <= s { usleep(useconds_t(left * 1_000_000)) } }
+    static func settle(_ d: Double = 0.15) { let s = max(d, calm), left = s - Date().timeIntervalSince(acted); if left > 0, left <= s { usleep(useconds_t(left * 1_000_000)) }; calm = 0 }
     static func drain() { last?.done.wait(); last = nil }
     func finish(after ms: Double) { usleep(useconds_t(ms * 1000)); running = false; done.wait(); if debug { print("guard end front=\(Sky.front()?.pid ?? -1) t=\(Date().timeIntervalSince1970)") } }
 }

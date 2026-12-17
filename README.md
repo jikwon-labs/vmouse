@@ -25,7 +25,8 @@ claude mcp add --scope user vmouse -- "$PWD/vmouse" mcp   # Claude Code 에 등�
 
 1. 먼저 접근성으로 읽는다(`read`). 데스크톱 앱의 버튼과 웹 문서 안의 요소가 번호, 이름, 위치로 나온다. AI 는 번호로 누른다.
 2. 읽을 내용이 없거나 이름 없는 버튼이 절반을 넘으면 "접근성 부실"로 보고 그 창의 화면 캡처를 함께 준다. 이때는 좌표로 누른다.
-3. 어느 쪽이든 실제로 누르는 것은 마우스 이벤트다. 번호로 누르기 직전에 이름과 위치를 다시 확인하고, 바뀌었으면 누르지 않는다.
+3. 어느 쪽이든 실제로 누르는 것은 마우스 이벤트다. 번호로 누르기 직전에 이름과 위치를 다시 확인하고, 바뀌었으면 누르지 않는다. 웹에서는 배너나 모달이 그 자리를 덮고 있는지도 보고, 덮였으면 누르지 않고 무엇이 덮었는지 알린다.
+4. 뒤에 있는 앱의 시트와 경고 창은 마우스 이벤트를 받지 않는다. 이때와, 모양을 새로 그리느라 진짜 칸을 숨긴 웹 체크박스는 접근성의 누르기로 누른다. 허락을 묻는 것은 똑같다.
 
 웹은 Chromium 과 Electron 을 따로 깨운다. Electron 에는 `AXManualAccessibility` 를 켜고 끝나면 되돌린다.
 
@@ -127,7 +128,9 @@ AI 커서는 MCP 로 쓸 때만 보인다. 마지막 동작 뒤 3초쯤 지나�
 
 - 마우스를 올리기만 하는 호버(뒤에 있는 앱은 반응하지 않는다)
 - 하드웨어 마우스를 직접 읽는 게임류는 안 될 수 있다(시험하지 않음)
-- 최소화한 창
+- 최소화한 창(알리고 멈춘다). 숨긴 앱은 포커스를 주지 않고 다시 보이게 한 뒤 쓴다
+- 시트와 경고 창에서는 왼쪽 버튼으로 한 번 누르기만 된다
+- 줄이 3천 개쯤 되는 데스크톱 목록에서 안 보이는 줄을 이름으로 찾으면 5초 넘게 걸린다
 - 크롬 계열 창은 한동안 쓰지 않다가 처음 누를 때 0.6초쯤 더 걸린다. 창을 깨우는 클릭이 늦게 처리되면서 펼친 목록을 닫는 것을 피하려는 것이다
 - 끄는 동안 웹페이지는 "누른 버튼 없음"으로 받는다. 이 값을 보는 페이지에서는 끌기가 안 된다. 웹 슬라이더는 끝 지점을 눌러 옮긴다
 - 브라우저는 웹 슬라이더의 새 값을 한 박자 늦게 알려 준다. 캡처로 확인한다
@@ -139,7 +142,7 @@ AI 커서는 MCP 로 쓸 때만 보인다. 마지막 동작 뒤 3초쯤 지나�
 
 `test/all.sh` 는 빌드하고 화면을 건드리지 않는 시험만 한다. `test/all.sh screen` 은 판정이 있는 시험을 모두 하고 결과를 모아 보여 준다. 창이 뜨고 실제 키 입력도 보내므로 가상 맥에서만 돌아간다(쓰고 있는 맥에서는 멈춘다). macOS 를 업데이트한 뒤에도 이것으로 확인한다. 하나씩 하려면 아래를 쓴다.
 
-`./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더), `python3 test/steps.py`(계산기와 어사이드에서 여러 동작을 한 번에), `python3 test/keys.py`(웹 버튼 20개를 잇달아 20번), `python3 test/first.py`(크롬 창이 비활성이 된 뒤의 첫 클릭), `python3 test/safety.py`(허락 범위, 터미널 막기, 여러 AI, 메뉴 막대, 목록 찾기, 확대 캡처), `python3 test/keep.py`(저장한 작업, 앱 규칙, 기록), `python3 test/drop.py`(드롭다운, 이름이 같은 버튼), `python3 test/typing.py`(치는 동안 사라지는 글자 세기, 가상 맥 전용). 시험은 실제 규칙과 기록 대신 `out/` 의 폴더를 쓴다.
+`./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더), `python3 test/steps.py`(계산기와 어사이드에서 여러 동작을 한 번에), `python3 test/keys.py`(웹 버튼 20개를 잇달아 20번), `python3 test/first.py`(크롬 창이 비활성이 된 뒤의 첫 클릭), `python3 test/safety.py`(허락 범위, 터미널 막기, 여러 AI, 메뉴 막대, 목록 찾기, 확대 캡처), `python3 test/keep.py`(저장한 작업, 앱 규칙, 기록), `python3 test/drop.py`(드롭다운, 이름이 같은 버튼), `python3 test/dialogs.py`(시트, 경고 창, 저장 창, 가려진 위험한 버튼, 긴 목록, 숨긴 앱), `python3 test/hard.py`(덮인 웹 버튼, 모달, 늦게 바뀌는 화면, 아주 긴 페이지), `python3 test/typing.py`(치는 동안 사라지는 글자 세기, 가상 맥 전용). 시험은 실제 규칙과 기록 대신 `out/` 의 폴더를 쓴다.
 `out/vmouse-testing` 은 프로그램 클릭으로도 수락되는 시험용이라 실제로 쓰지 않는다.
 시안은 `design/cursor-options.html`(커서), `design/approve-options.html`(수락/거절, B 로 정함).
 
