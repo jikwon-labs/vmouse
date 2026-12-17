@@ -78,8 +78,8 @@ enum Access {
 
     struct Reading { var nodes: [Node] = [], web: [String] = [], poor: String?, cut = false, offscreen = 0 }
 
-    /// deep 이 아니면 스크롤로 가려진 목록 줄은 세기만 하고 읽지 않는다(파일이 많은 Finder 창은 다 읽으면 5초가 걸린다).
-    static func read(_ w: Win, deep: Bool = false) -> Reading {
+    /// 스크롤로 가려진 목록 줄은 세기만 한다(파일이 많은 Finder 창은 다 읽으면 5초가 걸린다). deep 을 주면 그 글자가 든 줄만 마저 읽는다.
+    static func read(_ w: Win, deep: String? = nil) -> Reading {
         // 앱의 역할을 물어봐야 Chromium 이 웹 정보를 켠다. 창만 물으면 켜질 때도 있고 10초 넘게 안 켜질 때도 있다(실측)
         let kind = chromium(w.pid); if kind != .no { _ = get(app(w.pid), "AXRole") }
         var r = walk(w, deep)
@@ -110,7 +110,8 @@ enum Access {
         guard let u = NSRunningApplication(processIdentifier: pid)?.bundleURL?.appendingPathComponent("Contents/Frameworks"),
               let list = try? FileManager.default.contentsOfDirectory(atPath: u.path) else { return .no }
         if list.contains("Electron Framework.framework") { return .electron }
-        return list.contains { n in n.hasSuffix(" Framework.framework") && ["Aside", "Chrom", "Edge", "Brave", "Arc", "Whale", "Vivaldi", "Opera"].contains { n.contains($0) } } ? .browser : .no
+        // 이름(Chrome, Comet, Aside ...)이 아니라 Chromium 이면 반드시 들어 있는 파일로 알아본다
+        return list.contains { n in n.hasSuffix(" Framework.framework") && (n.contains("Chrom") || FileManager.default.fileExists(atPath: u.path + "/" + n + "/Resources/chrome_100_percent.pak")) } ? .browser : .no
     }
     static func isBrowser(_ w: Win) -> Bool { chromium(w.pid) != .no || ["Safari", "Firefox"].contains(w.app) }
     static func owner(of id: Int) -> UInt32? { cache[id]?.window }
@@ -131,7 +132,12 @@ enum Access {
     }
     /// Chromium 은 스크롤로 밀려난 요소를 문서 가장자리에 두께 1 이하로 눌린 모양으로 알려 준다. 보이는 것이 아니다.
     private static func edge(_ f: CGRect) -> Bool { (f.width < 2) != (f.height < 2) }
-    private static func walk(_ w: Win, _ deep: Bool) -> Reading {
+    /// 목록 줄의 첫 칸(이름)에 이 글자가 있는지. 줄을 통째로 읽는 것보다 훨씬 빠르다.
+    private static func row(_ e: AXUIElement, has q: String) -> Bool {
+        guard let c = (get(e, "AXChildren") as? [AXUIElement])?.first else { return false }
+        return (get(c, "AXChildren") as? [AXUIElement] ?? [c]).prefix(4).contains { (get($0, "AXValue") as? String)?.localizedCaseInsensitiveContains(q) ?? false }
+    }
+    private static func walk(_ w: Win, _ deep: String?) -> Reading {
         var out = Reading(), count = 0
         let end = Date().addingTimeInterval(5)
         let drift = drift(w)
@@ -144,7 +150,7 @@ enum Access {
                   let v = raw as? [AnyObject], v.count == attrs.count else { return }
             func s(_ i: Int) -> String { clean(v[i] as? String ?? "") }
             let role = s(0), sub = s(1), f = frame(v[8], v[9]).offsetBy(dx: drift.x, dy: drift.y), kids = v[10] as? [AXUIElement] ?? []
-            if role == "AXRow", !web, !deep, !f.isNull, f.intersection(clip).height < 1 { out.offscreen += 1; return }
+            if role == "AXRow", !web, !f.isNull, f.intersection(clip).height < 1, deep.map({ !row(e, has: $0) }) ?? true { out.offscreen += 1; return }
             let isControl = controls.contains(role), isText = ["AXStaticText", "AXHeading", "AXImage"].contains(role), secret = sub == "AXSecureTextField"
             var name = [s(2), s(3)].first { !$0.isEmpty } ?? ""
             if name.isEmpty, isControl, !["AXTextField", "AXTextArea", "AXSlider", "AXScrollBar"].contains(role) { name = clean(texts(e)) }
@@ -196,7 +202,7 @@ enum Access {
         return lines.joined(separator: "\n")
     }
 
-    struct Spot { let win: Win, point: CGPoint, name: String; var el: AXUIElement? = nil, at = CGRect.null, web = false }   // at 은 찾았을 때 앱이 알려 준 위치
+    struct Spot { let win: Win, point: CGPoint, name: String; var el: AXUIElement? = nil, at = CGRect.null, web = false, role = "" }   // at 은 찾았을 때 앱이 알려 준 위치
 
     /// 누르기 직전의 위치. 페이지가 뜨는 중이면 이미지나 광고 때문에 요소가 밀린다. 움직였으면 멈출 때까지 잠깐 기다린다.
     static func latest(_ s: Spot) throws -> CGPoint {
@@ -233,7 +239,7 @@ enum Access {
         if n.web, edge(f) { throw VMError("element \(id) \"\(n.name)\" is scrolled out of view and could not be brought in; scroll to it first") }
         let v = f.intersection(w.frame)
         guard !f.isNull, !v.isNull, v.width >= 1, v.height >= 1 else { throw VMError("element \(id) is outside the window; scroll to it first") }
-        return Spot(win: w, point: CGPoint(x: v.midX - w.frame.minX, y: v.midY - w.frame.minY), name: n.name, el: n.el, at: frame(of: n.el), web: n.web)
+        return Spot(win: w, point: CGPoint(x: v.midX - w.frame.minX, y: v.midY - w.frame.minY), name: n.name, el: n.el, at: frame(of: n.el), web: n.web, role: n.role)
     }
 
     /// 이 앱이 지금 펼쳐 놓은 메뉴.
@@ -250,7 +256,7 @@ enum Access {
     }
     /// 이름으로 요소를 찾는다. 아직 없으면 나타날 때까지 기다린다. 같은 이름이 여럿이면 고르지 않고 알려 준다.
     static func find(_ name: String, role: String, typing: Bool, in w: Win, timeout: Double, stop: () -> Bool) throws -> (id: Int, reading: Reading) {
-        let q = clean(name), end = Date().addingTimeInterval(timeout); var deep = false
+        let q = clean(name), end = Date().addingTimeInterval(timeout); var deep: String?
         while true {
             if stop() { throw VMError("cancelled") }
             let r = read(w, deep: deep); var list = matches(q, role, typing, r)
@@ -260,7 +266,7 @@ enum Access {
             if list.count > 1 {
                 throw VMError("\(list.count) elements match \"\(q)\"; give element or role. " + list.prefix(6).map { "[\($0.id)] \($0.role) \"\($0.name)\" at \(Int($0.frame.midX - w.frame.minX)),\(Int($0.frame.midY - w.frame.minY))" }.joined(separator: "; "))
             }
-            if !deep, r.web.isEmpty { deep = true; continue }   // 가려진 목록 줄까지 한 번 더 본다
+            if deep == nil, r.web.isEmpty { deep = q; continue }   // 가려진 목록 줄까지 한 번 더 본다
             guard Date() < end else { throw VMError("no \(typing ? "text field" : "control") named \"\(q)\" is on screen (waited \(String(format: "%.1f", timeout)) s)") }
             usleep(60_000)
         }
@@ -289,13 +295,15 @@ enum Access {
         return f.width >= f.height ? CGPoint(x: min(max(p.x, f.minX + 1), f.maxX - 1), y: f.midY) : CGPoint(x: f.midX, y: min(max(p.y, f.minY + 1), f.maxY - 1))
     }
 
-    /// 좌표로 누를 때 그 자리에 있는 버튼의 이름. 모르면 nil.
-    static func name(at p: CGPoint, in w: Win) -> String? {
+    /// 좌표로 누를 때 그 자리에 있는 버튼의 이름과 종류. 모르면 nil.
+    static func name(at p: CGPoint, in w: Win) -> String? { control(at: p, in: w)?.name }
+    static func control(at p: CGPoint, in w: Win) -> (name: String, role: String)? {
         guard var e = hit(w, p) else { return nil }
         for _ in 0..<5 {
-            if controls.contains(get(e, "AXRole") as? String ?? "") {
-                if let t = [get(e, "AXTitle"), get(e, "AXDescription")].compactMap({ $0 as? String }).first(where: { !$0.isEmpty }) { return clean(t) }
-                return (get(e, "AXChildren") as? [AXUIElement] ?? []).compactMap { get($0, "AXValue") as? String ?? get($0, "AXTitle") as? String }.first { !$0.isEmpty }
+            if let role = get(e, "AXRole") as? String, controls.contains(role) {
+                let role = String(role.dropFirst(2))
+                if let t = [get(e, "AXTitle"), get(e, "AXDescription")].compactMap({ $0 as? String }).first(where: { !$0.isEmpty }) { return (clean(t), role) }
+                return (get(e, "AXChildren") as? [AXUIElement] ?? []).compactMap { get($0, "AXValue") as? String ?? get($0, "AXTitle") as? String }.first { !$0.isEmpty }.map { (clean($0), role) }
             }
             guard let q = get(e, "AXParent"), CFGetTypeID(q) == AXUIElementGetTypeID() else { return nil }
             e = q as! AXUIElement
@@ -306,11 +314,24 @@ enum Access {
 
 /// 되돌리기 어렵거나 밖으로 나가는 동작의 버튼 이름. AI 가 말하지 않아도 여기 걸리면 허락을 받는다.
 enum Risk {
-    private static let ko = ["보내기", "전송", "발송", "결제", "구매", "주문하기", "송금", "이체", "삭제", "휴지통", "탈퇴", "해지", "게시", "발행", "배포", "로그인", "로그아웃", "허용", "승인", "초기화", "설치", "제출", "병합", "환불"]
+    private static let ko = ["보내기", "전송", "발송", "결제", "구매", "주문하기", "송금", "이체", "삭제", "휴지통", "탈퇴", "해지", "게시", "발행", "배포", "로그인", "로그아웃", "허용", "승인", "초기화", "설치", "제출", "병합", "환불",
+                             "나가기", "구독하", "구독합", "구독 신청", "구독 시작", "구독 취소", "충전하", "충전 하", "동의", "저장 안 함", "저장하지 않", "저장 안함"]
     private static let en = ["send", "pay", "buy", "purchase", "checkout", "place order", "transfer", "delete", "remove", "erase", "trash", "publish", "post", "deploy", "sign in", "log in", "sign out", "log out",
-                             "allow", "approve", "authorize", "reset", "install", "submit", "merge", "refund", "unsubscribe"]
-    static func matches(_ name: String) -> Bool {
-        let s = name.lowercased()
-        return ko.contains { s.contains($0) } || en.contains { s.range(of: "\\b\($0)\\b", options: .regularExpression) != nil }
+                             "allow", "approve", "authorize", "reset", "install", "submit", "merge", "refund", "unsubscribe",
+                             "subscribe", "top up", "i agree", "agree and", "accept terms", "don.t save", "discard", "leave (?:the )?(?:group|channel|chat|room|server|workspace|meeting|team|call)"]
+    static func matches(_ name: String) -> Bool { hit(name) != nil }
+    private static func hit(_ name: String) -> Range<String.Index>? {
+        let s = name.replacingOccurrences(of: "전체 화면 나가기", with: "전체 화면 끝내기")   // 화면 크기만 바뀐다
+        for k in ko { if let r = s.range(of: k) { return r } }
+        for k in en { if let r = s.range(of: "\\b\(k)\\b", options: [.regularExpression, .caseInsensitive]) { return r } }
+        return nil
+    }
+    /// 이 이름의 요소를 누르기 전에 물어야 하는지. 긴 이름은 글 제목이나 목록 줄일 때가 많아 버튼 종류만 묻는다.
+    static func asks(_ name: String, _ role: String) -> Bool { !name.isEmpty && (name.count <= 30 || ["Button", "MenuItem", "MenuButton"].contains(role)) && matches(name) }
+    /// 긴 이름을 줄여도 위험한 말은 보이게 한다.
+    static func gist(_ name: String, _ n: Int) -> String {
+        guard name.count > n, let r = hit(name) else { return name.count > n ? name.prefix(n - 1) + "…" : name }
+        let end = name.distance(from: name.startIndex, to: r.upperBound); guard end > n - 1 else { return name.prefix(n - 1) + "…" }
+        let cut = name.prefix(end).suffix(n - 2); return "…" + cut + (end < name.count ? "…" : "")
     }
 }

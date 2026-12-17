@@ -1,0 +1,7 @@
+<!doctype html><meta charset=utf8><title>safety-page</title><style>button,input,textarea{font-size:15px;margin:5px;padding:7px}</style>
+<button onclick="t('짧은')">보내기</button><button onclick="t('긴')">지금 작성한 내용을 선택한 팀원 모두에게 이메일로 바로 보내기</button><button onclick="t('나가기')">채팅방 나가기</button>
+<button onclick="t('구독')">구독하기</button><button onclick="t('저장안함')">저장 안 함</button><button onclick="t('충전')">충전하기</button><button onclick="t('동의')">동의하고 계속</button><br>
+<button onclick="t('구독자')">구독자 목록</button><button onclick="t('확인')">확인</button><button onclick="t('전체')">전체 화면 나가기</button><br>
+<button id=item draggable=true ondragstart="event.dataTransfer.setData('text','x')">문서</button><button ondragover="event.preventDefault()" ondrop="event.preventDefault();t('놓임')">휴지통</button><br>
+<textarea aria-label="터미널 1, zsh" rows=1></textarea><textarea aria-label="셸" class="xterm-helper-textarea" rows=1></textarea><textarea aria-label="메모" rows=1></textarea><p id=o>로그:</p>
+<script>const t=s=>{o.textContent+=' '+s+';'}</script>

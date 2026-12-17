@@ -25,5 +25,5 @@ try:
     p=[w for w in wins('vmouse-testing') if 48<=w['width']<=50]; ok('여러 동작 중간에도 묻기',bool(p) and any('저장' in x for x in title_cli()),(len(p),title_cli()))
     subprocess.run(['./vmouse','click',str(p[0]['window_id']),'35','12']); r=get(); time.sleep(.4); ok('거절하면 뒤 동작 안 함',r.get('isError') and 'not run' in r['content'][0]['text'] and any('저장' in x for x in title_cli()),r['content'][0]['text'][:80])
 finally:
-    S.kill(); subprocess.run(['pkill','-f','user-data-dir='+prof])
+    S.kill(); subprocess.run(['pkill','-f','user-data-dir='+prof]); time.sleep(1); __import__('shutil').rmtree(prof,ignore_errors=True)
 print('실패:',fails or '없음')

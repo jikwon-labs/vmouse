@@ -6,6 +6,8 @@ final class Approver {
     /// 말풍선 안에서 버튼 두 개가 차지하는 너비(18 + 4 + 18 + 4)와, 여유를 둔 클릭 창의 크기
     static let room: CGFloat = 44, width: CGFloat = 48, height: CGFloat = 25
     private let lock = NSLock(), sem = DispatchSemaphore(value: 0)
+    /// 뜨자마자 우연히 눌린 클릭은 답으로 치지 않는다
+    static let settle = 0.5
     private var answer: Answer?, waiting = false, stopped = false, panel: NSPanel?
 
     /// 새 요청을 시작할 때 지난 취소 표시를 지운다.
@@ -18,6 +20,11 @@ final class Approver {
         if go { sem.signal() }
     }
 
+    private static func chime() {
+        #if !TESTING
+        DispatchQueue.main.async { NSSound(named: "Glass")?.play() }
+        #endif
+    }
     /// pill 은 말풍선의 화면 좌표(왼쪽 위 기준). 답이 올 때까지 기다린다.
     func ask(beside pill: CGRect, timeout: Double) -> Answer {
         let dead = lock.withLock { () -> Bool in answer = nil; waiting = true; return stopped }
@@ -33,14 +40,17 @@ final class Approver {
             v.addSubview(Choice(yes: false, NSRect(x: 24, y: 0, width: 24, height: Self.height)) { [weak self] in self?.finish(.deny) })
             p.contentView = v; p.orderFrontRegardless(); panel = p
         }
-        if sem.wait(timeout: .now() + timeout) == .timedOut { finish(.timeout); sem.wait() }
+        // 다른 곳을 보고 있을 수 있어 소리로 알리고, 답이 없으면 30초마다 다시 알린다
+        let end = Date().addingTimeInterval(timeout); var got = false
+        while !got, Date() < end { Self.chime(); got = sem.wait(timeout: .now() + min(30, max(0.1, end.timeIntervalSinceNow))) == .success }
+        if !got { finish(.timeout); sem.wait() }
         return lock.withLock { stopped ? .cancelled : answer ?? .timeout }
     }
 }
 
 /// NSButton 을 쓰지 않는다. NSButton 은 접근성 "누르기" 로 다른 프로그램이 대신 누를 수 있다.
 private final class Choice: NSView {
-    private let yes: Bool, act: () -> Void
+    private let yes: Bool, act: () -> Void, born = Date()
     private var over = false { didSet { needsDisplay = true } }
     private var held = false { didSet { needsDisplay = true } }
     init(yes: Bool, _ f: NSRect, _ act: @escaping () -> Void) {
@@ -60,7 +70,7 @@ private final class Choice: NSView {
     }
     override func mouseEntered(with e: NSEvent) { over = true }
     override func mouseExited(with e: NSEvent) { over = false }
-    override func mouseDown(with e: NSEvent) { held = human(e) }
+    override func mouseDown(with e: NSEvent) { held = human(e) && Date().timeIntervalSince(born) >= Approver.settle }
     override func mouseUp(with e: NSEvent) { let ok = held && human(e) && bounds.contains(convert(e.locationInWindow, from: nil)); held = false; if ok { act() } }
     override func draw(_ r: NSRect) {
         guard let c = NSGraphicsContext.current?.cgContext else { return }

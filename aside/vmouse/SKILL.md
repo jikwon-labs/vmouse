@@ -23,9 +23,10 @@ Every call costs a round of thinking, so do the whole job in one `steps` call. `
 - It stops at the first step that fails, says what was done and returns the screen. Continue from there; do not repeat what was already done.
 - Do not put actions together when the next one depends on what appears on screen.
 - Items of a menu opened by an earlier step can be found by name in the same call.
+- Menu bar commands: `{"action": "click", "menu": ["보기", "기록 보기"]}`.
 - `windows` is only needed when an app has several windows.
 
-If `read` says accessibility is poor, it returns a screenshot. Then use `window_id` with `x` and `y` from that picture.
+If `read` says accessibility is poor, it returns a screenshot. Then use `window_id` with `x` and `y` from that picture. For small text call `screenshot` with `region`.
 
 ## Permission
 

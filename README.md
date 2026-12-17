@@ -31,6 +31,9 @@ claude mcp add --scope user vmouse -- "$PWD/vmouse" mcp   # Claude Code 에 등�
 - 번호 대신 `find` 로 이름을 주고, 버튼을 잇달아 누를 때는 `names` 에 이름을 순서대로 준다. 같은 이름이 여럿이면 누르지 않고 알려 준다.
 - 없는 이름은 웹에서는 3초, 데스크톱 앱에서는 0.3초(첫 동작)나 1.5초만 기다리고, 지금 화면을 함께 돌려준다.
 - 앞 동작이 펼친 메뉴의 항목도 이름으로 고른다. `read` 는 앱의 단축키도 함께 알려 준다.
+- 화면 맨 위 메뉴 막대의 항목은 `menu` 에 이름을 순서대로 준다(예: `["보기", "기록 보기"]`). 뒤에 있는 앱의 메뉴는 화면에 없어서 마우스 대신 접근성으로 실행한다.
+- 여러 AI 가 같은 앱을 쓰면 한 번에 하나씩 차례로 하고, 방금 다른 AI 가 썼으면 알려 준다. 30초 넘게 기다리면 그만둔다.
+- 사용자가 그 앱에서 타이핑 중이면 멈출 때까지 최대 6초 기다렸다 누른다. 계속 치면 누르지 않는다.
 - 한 동작이 실패하면 거기서 멈추고 어디까지 했는지 알려 준다.
 - 보내기, 삭제 같은 버튼은 여러 동작 중간에 있어도 그때 묻는다. 거절하면 뒤 동작도 하지 않는다.
 
@@ -45,9 +48,10 @@ claude mcp add --scope user vmouse -- "$PWD/vmouse" mcp   # Claude Code 에 등�
 
 ## 허락 받기
 
-보내기, 결제, 삭제, 로그인, 게시 같은 이름의 버튼을 왼쪽 클릭하거나 AI 가 `ask` 를 주면 커서 옆에 질문과 체크(수락), 엑스(거절)가 뜬다.
+보내기, 결제, 삭제, 로그인, 게시, 나가기, 구독하기, 동의 같은 이름의 버튼을 왼쪽 클릭하거나, 휴지통 같은 곳에 끌어다 놓거나, AI 가 `ask` 를 주면 커서 옆에 질문과 체크(수락), 엑스(거절)가 뜬다. 소리로도 알리고 30초마다 다시 알린다.
 
 - 수락해야만 누른다. 거절, 2분 무응답, 요청 취소는 모두 누르지 않는다.
+- 뜬 지 0.5초 안의 클릭은 우연히 눌린 것으로 보고 무시한다.
 - 사람이 직접 누른 클릭만 받는다. 프로그램이 만든 클릭과 접근성 "누르기"로는 수락할 수 없다.
 - 버튼 이름은 `src/Access.swift` 의 `Risk` 에 있다. 이름을 알 수 없는 버튼(그림으로만 된 화면)은 AI 가 `ask` 를 줘야 묻는다.
 - 명령줄에서는 이런 버튼을 누르지 않는다.
@@ -72,7 +76,7 @@ AI 커서는 MCP 로 쓸 때만 보인다. 마지막 동작 뒤 3초쯤 지나�
 
 ## 확인
 
-`./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더), `python3 test/steps.py`(계산기와 어사이드에서 여러 동작을 한 번에), `python3 test/keys.py`(웹 버튼 20개를 잇달아 20번), `python3 test/first.py`(크롬 창이 비활성이 된 뒤의 첫 클릭).
+`./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더), `python3 test/steps.py`(계산기와 어사이드에서 여러 동작을 한 번에), `python3 test/keys.py`(웹 버튼 20개를 잇달아 20번), `python3 test/first.py`(크롬 창이 비활성이 된 뒤의 첫 클릭), `python3 test/safety.py`(허락 범위, 터미널 막기, 여러 AI, 메뉴 막대, 목록 찾기, 확대 캡처).
 `out/vmouse-testing` 은 프로그램 클릭으로도 수락되는 시험용이라 실제로 쓰지 않는다.
 시안은 `design/cursor-options.html`(커서), `design/approve-options.html`(수락/거절, B 로 정함).
 

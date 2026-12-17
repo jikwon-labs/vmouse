@@ -18,5 +18,5 @@ for _ in range(N):
             if got!=want: print('  빠짐:',why,want,got); want=got
         hit(1,'막 띄운 뒤'); hit(2,'이어서')
         subprocess.run(['osascript','-l','JavaScript','-e',f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({w["pid"]}).activateWithOptions(3)'],capture_output=True); time.sleep(1); back(); hit(3,'앱을 오간 뒤'); hit(4,'이어서')
-    finally: S.kill(); subprocess.run(['pkill','-f','user-data-dir='+prof]); time.sleep(1)
+    finally: S.kill(); subprocess.run(['pkill','-f','user-data-dir='+prof]); time.sleep(1); __import__('shutil').rmtree(prof,ignore_errors=True); time.sleep(1)
 print('통과' if good==total else '실패','비활성이 된 뒤 첫 클릭',f'{good}/{total}')

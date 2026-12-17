@@ -17,11 +17,11 @@ enum Keys {
 }
 
 /// 지금 글자를 받는 자리. 접근성으로 알 수 있는 만큼만 채운다.
-struct Focus { let el: AXUIElement, role: String, sub: String, name: String, web: Bool
+struct Focus { let el: AXUIElement, role: String, sub: String, name: String, web: Bool, shell: Bool   // shell 은 웹 터미널(xterm)의 입력칸
     var text: Bool { ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) }
     var secret: Bool { sub == "AXSecureTextField" }
     var search: Bool { let n = name.lowercased(); return sub == "AXSearchField" || role == "AXSearchField" || ["검색", "찾기", "주소", "search", "find", "address", "url", "filter"].contains { n.contains($0) } }
-    var terminal: Bool { name.lowercased().hasPrefix("terminal") }
+    var terminal: Bool { shell || ["terminal", "터미널", "ターミナル", "终端", "終端"].contains { name.lowercased().hasPrefix($0) } }
 }
 
 extension Access {
@@ -30,7 +30,7 @@ extension Access {
         let role = s("AXRole"), name = [s("AXTitle"), s("AXDescription"), s("AXPlaceholderValue")].first { !$0.isEmpty } ?? ""
         var web = false, up: AXUIElement? = e
         for _ in 0..<40 { guard let q = up.flatMap({ get($0, "AXParent") }), CFGetTypeID(q) == AXUIElementGetTypeID() else { break }; up = (q as! AXUIElement); if get(up!, "AXRole") as? String == "AXWebArea" { web = true; break } }
-        return Focus(el: e, role: role, sub: s("AXSubrole"), name: name, web: web)
+        return Focus(el: e, role: role, sub: s("AXSubrole"), name: name, web: web, shell: (get(e, "AXDOMClassList") as? [String])?.contains { $0.hasPrefix("xterm") } ?? false)
     }
     static func focused(_ w: Win) throws -> Focus? {
         let a = AXUIElementCreateApplication(w.pid); AXUIElementSetMessagingTimeout(a, 1.5)
@@ -90,6 +90,50 @@ extension Access {
         for k in (get(bar as! AXUIElement, "AXChildren") as? [AXUIElement] ?? []).dropFirst() { go(k, 1) }
         return out.isEmpty ? "" : "shortcuts for key: " + out.joined(separator: ", ")
     }
+    private static func kids(_ e: AXUIElement) -> [AXUIElement] { get(e, "AXChildren") as? [AXUIElement] ?? [] }
+    private static func title(_ e: AXUIElement) -> String { get(e, "AXTitle") as? String ?? "" }
+    private static func bar(_ w: Win) -> AXUIElement? {
+        let a = AXUIElementCreateApplication(w.pid); AXUIElementSetMessagingTimeout(a, 1.5)
+        guard let b = get(a, "AXMenuBar"), CFGetTypeID(b) == AXUIElementGetTypeID() else { return nil }; return (b as! AXUIElement)
+    }
+    /// 화면 맨 위 메뉴 막대의 항목을 이름 순서로 찾는다. 뒤에 있는 앱의 메뉴는 화면에 없어 마우스로는 누를 수 없다.
+    static func menuItem(_ path: [String], in w: Win) throws -> AXUIElement {
+        guard path.count >= 2, var e = bar(w) else { throw VMError(path.count < 2 ? "menu needs the menu and its item, for example [\"보기\", \"기록 보기\"]" : "\(w.app) has no menu bar") }
+        func plain(_ s: String) -> String { s.replacingOccurrences(of: "…", with: "").replacingOccurrences(of: "...", with: "").trimmingCharacters(in: .whitespaces) }
+        for (i, p) in path.enumerated() {
+            let all = i == 0 ? kids(e) : kids(e).flatMap(kids), hits = all.filter { plain(title($0)).compare(plain(p), options: .caseInsensitive) == .orderedSame }
+            guard hits.count == 1 else { throw VMError((hits.isEmpty ? "no menu item \"\(p)\"" : "\(hits.count) menu items are named \"\(p)\"") + "; there are: " + all.map(title).filter { !$0.isEmpty }.prefix(40).joined(separator: ", ")) }
+            e = hits[0]
+        }
+        if !kids(e).isEmpty { throw VMError("\"\(path.last!)\" opens a submenu; add one of: " + kids(e).flatMap(kids).map(title).filter { !$0.isEmpty }.prefix(40).joined(separator: ", ")) }
+        if (get(e, "AXEnabled") as? NSNumber)?.boolValue == false { throw VMError("menu item \"\(path.joined(separator: " > "))\" is disabled now") }
+        return e
+    }
+    /// 메뉴 명령은 앱의 주 창에 적용된다. 다른 창이 주 창이면 이 창으로 바꾼다.
+    static func makeMain(_ w: Win) -> Bool {
+        let a = AXUIElementCreateApplication(w.pid)
+        func now() -> UInt32? { get(a, "AXMainWindow").flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? windowID($0 as! AXUIElement) : nil } }
+        if let id = now(), id != w.id, let e = (get(a, "AXWindows") as? [AXUIElement])?.first(where: { windowID($0) == w.id }) {
+            AXUIElementSetAttributeValue(e, "AXMain" as CFString, kCFBooleanTrue)
+            for _ in 0..<20 { usleep(20_000); if now() == w.id { return true } }; return false
+        }
+        return true
+    }
+    /// 단축키가 없어 메뉴로만 할 수 있는 일. 브라우저는 방문 기록과 북마크가 섞이므로 알려 주지 않는다.
+    static func menuOnly(_ w: Win) -> String {
+        guard w.layer == 0, !isBrowser(w), let b = bar(w) else { return "" }
+        var out: [String] = []; let end = Date().addingTimeInterval(0.3)
+        func go(_ e: AXUIElement, _ path: [String]) {
+            var n = 0
+            for i in kids(e).flatMap(kids) {
+                guard out.count < 25, n < 8, Date() < end else { return }
+                let t = title(i); guard !t.isEmpty, (get(i, "AXEnabled") as? NSNumber)?.boolValue != false, (get(i, "AXMenuItemCmdChar") as? String ?? "").isEmpty else { continue }
+                if kids(i).isEmpty { out.append((path + [t]).joined(separator: " > ")); n += 1 } else if path.count < 2 { go(i, path + [t]) }
+            }
+        }
+        for m in kids(b).dropFirst(2) where !["윈도우", "창", "Window", "도움말", "Help"].contains(title(m)) { go(m, [title(m)]) }
+        return out.isEmpty ? "" : "menu bar items for menu: " + out.joined(separator: "; ")
+    }
     /// Enter 를 누르면 눌리는 대화상자 기본 버튼의 이름.
     static func defaultButton(_ w: Win) -> String? {
         guard let win = (get(AXUIElementCreateApplication(w.pid), "AXWindows") as? [AXUIElement])?.first(where: { windowID($0) == w.id }), let b = get(win, "AXDefaultButton"), CFGetTypeID(b) == AXUIElementGetTypeID() else { return nil }
@@ -108,7 +152,19 @@ extension VMouse {
     }
     /// 사용자가 같은 앱에서 타이핑 중이면 글자가 섞이므로 멈춘다.
     func userTyping(within s: Double) -> Bool {
-        Sky.front()?.pid == win.pid && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < s
+        #if TESTING
+        if FileManager.default.fileExists(atPath: "out/typing") { return true }   // 시험에서 타이핑을 흉내 낸다
+        #endif
+        return Sky.front()?.pid == win.pid && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < s
+    }
+    /// 클릭하면 글자 커서가 옮겨간다. 사용자가 이 앱에서 타이핑 중이면 멈출 때까지 잠깐 기다린다.
+    func waitForUser(stop: () -> Bool) throws {
+        let end = Date().addingTimeInterval(6)
+        while userTyping(within: 1.5) {
+            if stop() { throw VMError("cancelled") }
+            guard Date() < end else { throw VMError("the user is typing in \(win.app) right now, so nothing was clicked. Try again later") }
+            usleep(100_000)
+        }
     }
     func wake() throws {
         // 명령을 치는 곳에는 쓰지 않는다. 글자와 Enter 만으로 무엇이든 실행할 수 있다

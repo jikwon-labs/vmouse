@@ -34,5 +34,5 @@ try:
     send('key',element=el(B,'name'),key='enter'); y=asked(True); r=get(); time.sleep(.3); t=tool('windows',app='input-page'); ok('수락하면 Enter',y and 'submit' in t,r)
     send('type',window_id=B,text='z',ask='메모에 z를 입력할까요?'); y=asked(True); r=get(); ok('수락 뒤 입력',y and 'typed' in r,r)
     r=tool('key',window_id=A,key='a'); ok('글자 키 거절','use type' in r,r)
-finally: S.kill(); F.kill(); subprocess.run(['pkill','-f','user-data-dir='+prof])
+finally: S.kill(); F.kill(); subprocess.run(['pkill','-f','user-data-dir='+prof]); time.sleep(1); __import__('shutil').rmtree(prof,ignore_errors=True)
 print('실패:',fails or '없음'); print(w.communicate()[0].split('\n')[-2])

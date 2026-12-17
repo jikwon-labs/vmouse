@@ -125,6 +125,31 @@ func flags(_ mods: [String]) throws -> CGEventFlags {
     return f
 }
 
+/// 다른 AI 가 띄운 vmouse 와 같은 앱을 동시에 조작하지 않게 한다. 앱마다 잠금 파일 하나를 쓰고, 끝날 때 누가 언제 썼는지 적어 둔다.
+final class Turn {
+    private let fd: Int32; private(set) var shared = false   // 바로 전에 다른 vmouse 가 이 앱을 썼는지
+    private static let dir: String = {
+        var b = [CChar](repeating: 0, count: 1024); let n = confstr(_CS_DARWIN_USER_TEMP_DIR, &b, b.count)
+        return n > 0 ? String(cString: b) : NSTemporaryDirectory()
+    }()
+    init(pid: pid_t, app: String, stop: () -> Bool) throws {
+        fd = open(Self.dir + "vmouse-\(pid).lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600); guard fd >= 0 else { return }
+        let end = Date().addingTimeInterval(30)
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            if stop() { close(fd); throw VMError("cancelled") }
+            guard errno == EWOULDBLOCK || errno == EINTR, Date() < end else { close(fd); throw VMError("another AI is using \(app) through vmouse right now, so nothing was done. Try again later or tell the user") }
+            usleep(30_000)
+        }
+        var b = [UInt8](repeating: 0, count: 64); let n = pread(fd, &b, 64, 0), p = n > 0 ? String(decoding: b.prefix(n), as: UTF8.self).split(separator: " ") : []
+        if p.count >= 2, let who = Int32(p[0]), let at = Double(p[1]) { shared = who != getpid() && Date().timeIntervalSince1970 - at < 15 }
+    }
+    func done() {
+        guard fd >= 0 else { return }
+        let s = "\(getpid()) \(Date().timeIntervalSince1970) "; ftruncate(fd, 0); _ = s.withCString { pwrite(fd, $0, strlen($0), 0) }
+        flock(fd, LOCK_UN); close(fd)
+    }
+}
+
 /// 동작 도중 대상 앱이 스스로 맨 앞으로 나오면(드래그앤드롭을 놓을 때 등) 사용자가 쓰던 창으로 곧바로 되돌린다.
 /// 그 순간 사용자가 직접 클릭이나 키 입력을 했으면 사용자의 전환으로 보고 건드리지 않는다.
 final class FrontGuard {
@@ -219,7 +244,7 @@ final class VMouse {
         if quick { try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(fast ? 1 : 5); return }
         Sky.tell(window: win.id, active: true, pid: win.pid); sleep(20)
         try post(.mouseMoved, p, state: 0, phase: 2, subtype: 3); sleep(5)
-        if primer, Sky.front()?.pid == win.pid || !Sky.awake(win.id) { try prime(); Sky.woke(win.id, win.pid) }
+        if primer, !Sky.awake(win.id) { try prime(); Sky.woke(win.id, win.pid) }
     }
     /// 창 밖(-1,-1) 클릭. 아무것도 누르지 않지만 앱이 이 창을 쓰는 중인 창으로 여기게 한다.
     private static var primedAt = Date.distantPast
