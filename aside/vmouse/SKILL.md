@@ -22,7 +22,8 @@ Every call costs a round of thinking, so do the whole job in one `steps` call. `
 - Use `{"action": "wait", "text": "..."}` after anything that opens a new page or screen.
 - It stops at the first step that fails, says what was done and returns the screen. Continue from there; do not repeat what was already done.
 - Do not put actions together when the next one depends on what appears on screen.
-- Items of a menu opened by an earlier step can be found by name in the same call.
+- When several rows have a control with the same name, add `near` with a text of that row: `{"action": "click", "find": "수정", "near": "양말"}`.
+- An open menu holds the user's keyboard. Open it and pick the item by name in the same call; a menu left open is closed and its items are returned.
 - Menu bar commands: `{"action": "click", "menu": ["보기", "기록 보기"]}`.
 - `windows` is only needed when an app has several windows.
 

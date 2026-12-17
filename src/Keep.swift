@@ -66,14 +66,15 @@ enum Journal {
     static func phrase(_ kind: String, _ s: [String: Any], _ n: Int = 40) -> String? {
         func q(_ t: String) -> String { "'\(Risk.gist(t.split(whereSeparator: \.isNewline).joined(separator: " "), n))'" }
         func el(_ k: String) -> String? { (s[k] as? NSNumber).flatMap { Access.known($0.intValue)?.name }.flatMap { $0.isEmpty ? nil : $0 } }
+        let row = (s["near"] as? String).flatMap { $0.isEmpty || s["element"] != nil ? nil : q($0) + " 줄의 " } ?? ""
         let name = el("element") ?? (s["find"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         switch kind {
         case "click":
             if let m = s["menu"] as? [Any] { return "메뉴 " + q(m.map { "\($0)" }.joined(separator: " > ")) + " 고르기" }
-            if let l = s["names"] as? [Any] { let k = n < 40 ? 2 : 20; return l.prefix(k).map { q("\($0)") }.joined(separator: ", ") + (l.count > k ? " 외 \(l.count - k)개" : "") + " 누르기" }
+            if let l = s["names"] as? [Any] { let k = n < 40 ? 2 : 20; return row + l.prefix(k).map { q("\($0)") }.joined(separator: ", ") + (l.count > k ? " 외 \(l.count - k)개" : "") + " 누르기" }
             let how = s["button"] as? String == "right" ? "우클릭" : ((s["count"] as? NSNumber)?.intValue ?? 1) > 1 ? "더블클릭" : "누르기"
-            return (name.map(q) ?? "(\((s["x"] as? NSNumber)?.intValue ?? 0), \((s["y"] as? NSNumber)?.intValue ?? 0))") + " " + how
-        case "type": return (name.map { q($0) + "에 " } ?? "") + "글자 \((s["text"] as? String)?.count ?? 0)개 입력"
+            return row + (name.map(q) ?? "(\((s["x"] as? NSNumber)?.intValue ?? 0), \((s["y"] as? NSNumber)?.intValue ?? 0))") + " " + how
+        case "type": return (name.map { row + q($0) + "에 " } ?? "") + "글자 \((s["text"] as? String)?.count ?? 0)개 입력"
         case "key": return Keys.label(s["key"] as? String ?? "", (try? flags(s["modifiers"] as? [String] ?? [])) ?? []) + (((s["count"] as? NSNumber)?.intValue ?? 1) > 1 ? " \(s["count"]!)번" : "") + " 누르기"
         case "drag": if let a = el("from_element"), let b = el("to_element") { return q(a) + "에서 " + q(b) + "까지 끌기" }; return "끌기"
         default: return nil
@@ -127,7 +128,7 @@ enum Journal {
 enum Routine {
     /// 이번 세션에서 성공한 동작. block 이 없으면 그대로 다시 할 수 없는 이유를 적는다.
     static var recent: [(block: [String: Any]?, why: String)] = []
-    static let keys: Set = ["action", "find", "names", "role", "menu", "button", "count", "modifiers", "text", "replace", "key", "dx", "dy", "timeout", "ask"]
+    static let keys: Set = ["action", "find", "near", "names", "role", "menu", "button", "count", "modifiers", "text", "replace", "key", "dx", "dy", "timeout", "ask"]
 
     static func remember(_ name: String, _ a: [String: Any], _ w: Win) -> (block: [String: Any]?, why: String) {
         var steps = name == "steps" ? a["steps"] as? [[String: Any]] ?? [] : [a.merging(["action": name]) { $1 }]
@@ -136,8 +137,9 @@ enum Routine {
             if s["action"] as? String == "drag" { return (nil, n + "is a drag") }
             if let id = (s["window_id"] as? NSNumber)?.uint32Value, id != w.id, name == "steps" { return (nil, n + "uses another window") }
             if let e = s["element"] as? NSNumber {
-                guard let k = Access.known(e.intValue), !k.name.isEmpty else { return (nil, n + "uses a control without a name") }
-                steps[i]["find"] = k.name; steps[i]["role"] = k.role
+                guard let k = Access.known(e.intValue) else { return (nil, n + "uses a control without a name") }
+                steps[i]["find"] = k.name; steps[i]["role"] = k.role; steps[i]["near"] = nil
+                switch Access.again(e.intValue) { case .alone: break; case .near(let t): steps[i]["near"] = t; case .no(let why): return (nil, n + why) }
             } else if s["x"] != nil, s["find"] == nil { return (nil, n + "uses x and y") }
             steps[i] = steps[i].filter { keys.contains($0.key) }
         }

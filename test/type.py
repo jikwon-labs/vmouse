@@ -1,5 +1,5 @@
 # 뒤에 있는 일반 앱과 Chromium 창에 글자와 키 보내기. ./build.sh test 뒤에 실행한다.
-import json,subprocess,time,os,tempfile
+import json,subprocess,time,os,tempfile,user
 os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); os.environ['VMOUSE_DATA']=os.path.abspath('out/data')
 F=subprocess.Popen(['./out/fields'],stdout=open('out/f.log','w')); prof=os.path.abspath(tempfile.mkdtemp(dir='out'))
 subprocess.run(['open','-g','-n','-a',os.path.expanduser('~/.agent-browser/browsers/chrome-158.0.8127.88/Google Chrome for Testing.app'),'--args','--user-data-dir='+prof,'--no-first-run','--no-default-browser-check','--window-size=700,600','--window-position=150,150','--app=file://'+os.path.abspath('test/input.html')]); time.sleep(5)
@@ -17,7 +17,7 @@ def asked(yes):   # 질문이 떴으면 답하고 True
     return bool(p)
 T='안녕 Hi 한글! 👨‍👩‍👧'
 try:
-    A=json.loads(tool('windows',app='vmouse-fields'))[0]['window_id']; B=json.loads(tool('windows',app='input-page'))[0]['window_id']; tool('read',window_id=B)
+    A,B=(user.until(lambda:json.loads(tool('windows',app=q))[0]['window_id']) for q in ('vmouse-fields','input-page')); tool('read',window_id=B)
     n=el(A,'name'); r=tool('type',element=n,text=T); ok('앱 한 줄 칸',f'field name={T}\n' in log(),r)
     r=tool('type',element=n,text='바꿈',replace=True); ok('앱 바꿔 쓰기','says "바꿈"' in r,r)
     r=tool('type',element=el(A,'memo'),text='첫 줄\n둘째 줄'); ok('앱 여러 줄','area=첫 줄\\n둘째 줄' in log().replace(' ','\\n'),r)

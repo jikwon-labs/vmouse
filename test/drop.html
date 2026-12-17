@@ -1,0 +1,10 @@
+<!doctype html><meta charset=utf-8><title>vm drop</title><style>body{font:16px sans-serif;margin:24px}td{padding:4px 14px}.c{display:inline-block;border:1px solid #999;padding:8px;margin:6px}#l{border:1px solid #333;width:160px}</style>
+<div>판매설정 <select id=s aria-label=판매설정><option>전체<option>판매가능<option selected>판매중지<option>상품 삭제</select></div>
+<div><button id=b>분류 열기</button><div id=l hidden><div><button onclick="L('분류 의류')">의류</button></div></div></div>
+<table><tr><td>양말<td>3,000원<td><button onclick="L('표 양말')">수정</button><tr><td>양말 세트<td>3,000원<td><button onclick="L('표 양말 세트')">수정</button><tr><td>모자<td>9,000원<td><button onclick="L('표 모자')">수정</button></table>
+<div><div class=c><p>빨간 컵</p><p>새 상품</p><button onclick="L('카드 빨강')">담기</button></div><div class=c><p>파란 컵</p><p>새 상품</p><button onclick="L('카드 파랑')">담기</button></div></div>
+<div><button onclick="L('쌍둥이')">같음</button><button onclick="L('쌍둥이')">같음</button></div>
+<p id=o>로그 -</p><p id=v>값 판매중지</p>
+<script>function L(t){o.textContent='로그 '+t}
+s.onchange=()=>{v.textContent='값 '+s.value};b.onclick=()=>{l.hidden=false}
+document.addEventListener('mousedown',e=>{if(!l.contains(e.target))l.hidden=true})</script>

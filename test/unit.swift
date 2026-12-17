@@ -1,0 +1,40 @@
+// 창을 띄우지 않고 확인할 수 있는 것들. 사용자의 화면과 포커스를 건드리지 않는다. 실제 기록 대신 VMOUSE_DATA 폴더를 쓴다.
+import Cocoa
+
+@main struct Unit {
+    static var bad = 0
+    static func ok(_ n: String, _ c: Bool, _ i: String = "") { print(c ? "통과" : "실패", n, c ? "" : i); if !c { bad += 1 } }
+    static func fails(_ word: String, _ f: () throws -> Void) -> Bool { do { try f(); return false } catch { return "\(error)".contains(word) } }
+    static func main() throws {
+        guard ProcessInfo.processInfo.environment["VMOUSE_DATA"] != nil else { print("실패 VMOUSE_DATA 가 필요합니다"); exit(1) }
+        // 긴 주소 줄이기
+        let w = Win(id: 1, pid: 0, app: "Chrome", title: "상품", frame: CGRect(x: 0, y: 0, width: 900, height: 700), layer: 0, onScreen: true), url = "https://service.shopby.co.kr/product/list?params=" + String(repeating: "%7B%22a%22", count: 500)
+        let r = Access.Reading(web: ["상품정보 조회/수정 | " + url]), out = Access.describe(r, w, query: "", limit: 250)
+        ok("긴 주소는 줄인다", out.count < 400 && out.contains("service.shopby.co.kr/product/list") && out.contains("more characters"), out)
+        ok("짧은 주소는 그대로", Access.describe(.init(web: ["홈 | https://a.kr/b?c=1"]), w, query: "", limit: 9).hasSuffix("홈 | https://a.kr/b?c=1"))
+        ok("사이트 확인은 원래 주소로", Access.site(r) == "service.shopby.co.kr")
+        // 허락 버튼 이름
+        for n in ["보내기", "삭제", "Send", "로그인"] { ok("묻는 이름 \(n)", Risk.asks(n, "Button")) }
+        for n in ["전체 화면 나가기", "저장", "Sender"] { ok("안 묻는 이름 \(n)", !Risk.asks(n, "Button")) }
+        // 같은 줄의 글자로 고르는 동작의 저장과 기록
+        let step: [String: Any] = ["action": "click", "find": "수정", "role": "Button", "near": "양말"]
+        _ = try Routine.save("수정", blocks: [["app": "Chrome", "steps": [step]]], last: 1, inputs: ["상품": "양말"], expect: nil)
+        let got = try Routine.load("수정", ["상품": "모자"]).blocks[0]["steps"] as! [[String: Any]]
+        ok("줄의 글자를 매번 다른 값으로", got[0]["near"] as? String == "모자" && got[0]["find"] as? String == "수정", "\(got)")
+        ok("기록에 어느 줄인지 남는다", Journal.phrase("click", step) == "'양말' 줄의 '수정' 누르기", Journal.phrase("click", step) ?? "")
+        ok("줄이 없으면 예전 그대로", Journal.phrase("click", ["find": "수정"]) == "'수정' 누르기")
+        ok("모르는 번호는 저장하지 않는다", Routine.remember("click", ["element": 999_999], w).block == nil)
+        ok("좌표는 저장하지 않는다", Routine.remember("click", ["x": 1, "y": 2], w).why.contains("x and y"))
+        ok("이상한 이름 거절", fails("routine name") { _ = try Routine.load("../밖", [:]) })
+        // 카드의 글자와 버튼이 한 줄로 늘어선 페이지
+        ok("버튼 앞 글자 나누기", Access.deal([["빨간 컵"], ["파란 컵"], []], 1) == ["파란 컵"])
+        ok("버튼 뒤 글자 나누기", Access.deal([[], ["빨간 컵"], ["파란 컵"]], 0) == ["빨간 컵"])
+        ok("앞뒤에 다 있으면 안 나누기", Access.deal([["제목"], ["빨간 컵"], ["파란 컵"]], 0).isEmpty && Access.deal([["빨간 컵"], [], []], 1).isEmpty)
+        // 앱 규칙
+        try Rules.set("a.b", "시험앱", .look); ok("규칙 저장과 읽기", try Rules.level(id: "a.b", name: "") == .look && Rules.level(id: nil, name: "시험앱") == .look)
+        try Rules.set("a.b", "시험앱", .normal); ok("기본으로 되돌리면 지운다", try Rules.all().isEmpty)
+        // macOS 업데이트로 비공개 시스템 함수가 사라졌는지
+        ok("시스템 함수", Sky.ready)
+        print("실패:", bad == 0 ? "없음" : "\(bad)개"); exit(bad == 0 ? 0 : 1)
+    }
+}

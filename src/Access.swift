@@ -14,7 +14,7 @@ enum Access {
     private static let attrs = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPlaceholderValue", "AXHelp", "AXEnabled", "AXPosition", "AXSize", "AXChildren", "AXDOMIdentifier", "AXSelected", "AXIdentifier"]
     private static let controls: Set = ["AXButton", "AXLink", "AXTextField", "AXTextArea", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXComboBox", "AXMenuItem", "AXMenuButton",
                                         "AXSlider", "AXIncrementor", "AXDisclosureTriangle", "AXColorWell", "AXSwitch", "AXTab", "AXScrollBar", "AXRow", "AXMenuBarItem"]
-    private static var cache: [Int: (node: Node, window: UInt32)] = [:], next = 1
+    private static var cache: [Int: (node: Node, window: UInt32, lot: Int)] = [:], next = 1, lots = 0   // lot 은 한 번에 읽은 묶음
     private static var full: Set<pid_t> = [], fullUntil = Date.distantPast
     private static var woken: Set<pid_t> = [], waited: [UInt32: Int] = [:]
 
@@ -102,7 +102,7 @@ enum Access {
             fullUntil = Date().addingTimeInterval(60)
             for _ in 0..<14 where fresh && unsure() { usleep(200_000); r = walk(w, deep) }
         }
-        for n in r.nodes { cache[n.id] = (n, w.id) }
+        lots += 1; for n in r.nodes { cache[n.id] = (n, w.id, lots) }
         if cache.count > 20_000 { let old = next - 10_000; cache = cache.filter { $0.key >= old } }
         return r
     }
@@ -181,7 +181,7 @@ enum Access {
         }
         go(top, w.frame, false, nil, 0)
         // 메뉴가 닫힌 뒤에도 항목이 남아 있는 앱이 있다(계산기). 메뉴 창이 떠 있을 때만 있는 것으로 본다
-        if w.layer == 0, out.nodes.contains(where: { $0.role == "MenuItem" && !$0.web }), menus(of: w).isEmpty { out.nodes.removeAll { $0.role == "MenuItem" && !$0.web } }
+        if w.layer < 101, out.nodes.contains(where: { $0.role == "MenuItem" && !$0.web }), menus(of: w).isEmpty { out.nodes.removeAll { $0.role == "MenuItem" && !$0.web } }
         // 제목 줄 버튼과 스크롤 막대만 보이면 내용은 읽지 못한 것으로 본다
         // 웹 문서가 있는 창은 주소창 같은 브라우저 자체 버튼을 빼고 웹 내용만 본다
         let page = !out.web.isEmpty
@@ -193,9 +193,11 @@ enum Access {
         return out
     }
 
+    /// 검색 조건이 잔뜩 붙은 주소는 수천 자가 되기도 한다. 어느 페이지인지 알 만큼만 남긴다.
+    static func brief(_ s: String, _ n: Int = 200) -> String { s.count <= n ? s : s.prefix(n) + "... (\(s.count - n) more characters)" }
     static func describe(_ r: Reading, _ w: Win, query: String, limit: Int) -> String {
         let list = r.nodes.filter { query.isEmpty ? $0.visible : ($0.name + " " + $0.value + " " + $0.dom + " " + $0.role).localizedCaseInsensitiveContains(query) }
-        var lines = ["window \(w.id) \(w.app) \"\(w.title)\" \(Int(w.frame.width))x\(Int(w.frame.height))"] + r.web.filter { !$0.isEmpty }.map { "web document: \($0)" }
+        var lines = ["window \(w.id) \(w.app) \"\(w.title)\" \(Int(w.frame.width))x\(Int(w.frame.height))"] + r.web.filter { !$0.isEmpty }.map { "web document: \(brief($0))" }
         for n in list.prefix(limit) {
             let x = Int(n.frame.midX - w.frame.minX), y = Int(n.frame.midY - w.frame.minY)
             lines.append("[\(n.id)] \(n.web ? "web " : "")\(n.role) \"\(n.name)\"" + (n.value.isEmpty ? "" : " value=\"\(n.value)\"") + (n.dom.isEmpty ? "" : " #\(n.dom)")
@@ -222,7 +224,7 @@ enum Access {
 
     /// 요소 번호를 지금 누를 수 있는 창과 좌표로 바꾼다. 화면 밖이면 보이게 스크롤하고, 그사이 바뀐 요소면 거절한다.
     static func resolve(_ id: Int) throws -> Spot {
-        guard let (n, wid) = cache[id] else { throw VMError("element \(id) is unknown or out of date; call read again") }
+        guard let (n, wid, _) = cache[id] else { throw VMError("element \(id) is unknown or out of date; call read again") }
         guard let role = get(n.el, "AXRole") as? String, role == "AX" + n.role else { throw VMError("element \(id) is gone; call read again") }
         let now = [get(n.el, "AXTitle"), get(n.el, "AXDescription")].compactMap { $0 as? String }.map(clean).first { !$0.isEmpty }
             ?? (n.control && ["TextField", "TextArea", "Slider", "ScrollBar"].contains(n.role) ? nil : [clean(texts(n.el))].first { !$0.isEmpty })
@@ -231,9 +233,9 @@ enum Access {
         var w = try window(wid)
         guard w.onScreen else { throw VMError("the window or menu of element \(id) is closed; call windows again") }
         // 웹의 선택 상자를 펼치면 항목은 본창의 요소로 읽히지만 화면에는 따로 뜬 메뉴 창이다. 그 창을 눌러야 골라진다
-        if n.role == "MenuItem", w.layer == 0 {
+        if n.role == "MenuItem", w.layer < 101 {
             let f = frame(of: n.el, in: w), c = CGPoint(x: f.midX, y: f.midY)
-            if !f.isNull, let menu = listWindows().first(where: { $0.pid == w.pid && $0.layer > 0 && $0.frame.contains(c) }) { w = menu }
+            if !f.isNull, let menu = listWindows().first(where: { $0.pid == w.pid && $0.layer == 101 && $0.frame.contains(c) }) { w = menu }
             else if !n.web { throw VMError("the menu of \"\(n.name)\" is closed; open it first") }
         }
         var f = frame(of: n.el, in: w)
@@ -248,31 +250,100 @@ enum Access {
     }
 
     /// 이 앱이 지금 펼쳐 놓은 메뉴.
-    static func menus(of w: Win) -> [Win] { w.layer > 0 ? [] : listWindows().filter { $0.pid == w.pid && $0.layer == 101 && $0.frame.height > 10 } }
+    static func menus(of w: Win) -> [Win] { w.layer >= 101 ? [] : listWindows().filter { $0.pid == w.pid && $0.layer == 101 && $0.frame.height > 10 && $0.alpha > 0.99 } }
     /// 이름이 같은 것, 앱이 붙인 영어 이름이 같은 것, 이름에 들어 있는 것 순서로 찾는다.
-    static func matches(_ name: String, _ role: String, _ typing: Bool, _ r: Reading) -> [Node] {
+    static func matches(_ name: String, _ role: String, _ typing: Bool, _ r: Reading, near: String = "") -> [Node] {
         let q = clean(name), fields: Set = ["TextField", "TextArea", "ComboBox", "SearchField"]
         func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: .caseInsensitive) == .orderedSame }
         let all = r.nodes.filter { $0.control && (role.isEmpty ? (!typing || fields.contains($0.role)) : same($0.role, role)) }
         var hits = all.filter { same($0.name, q) }
         if hits.isEmpty { hits = all.filter { same($0.ident, q) } }
         if hits.isEmpty { hits = all.filter { $0.name.localizedCaseInsensitiveContains(q) } }
+        if !near.isEmpty { hits = beside(near, hits) }
         let shown = hits.filter(\.visible); return shown.isEmpty ? hits : shown
     }
+
+    // 목록에는 줄마다 같은 이름의 버튼이 있다. 그 줄에 있는 다른 글자로 하나를 고른다.
+    /// 요소에서 문서나 창까지 거슬러 올라간 길.
+    private static func chain(_ e: AXUIElement) -> [AXUIElement] {
+        var out = [e]
+        while out.count < 40, let p = get(out.last!, "AXParent"), CFGetTypeID(p) == AXUIElementGetTypeID() {
+            let q = p as! AXUIElement; if ["AXWebArea", "AXWindow", "AXApplication"].contains(get(q, "AXRole") as? String ?? "") { break }
+            out.append(q)
+        }
+        return out
+    }
+    /// 안에 있는 글자들. own 은 버튼이 아닌 글자인지.
+    private static func words(_ top: AXUIElement) -> [(text: String, own: Bool)] {
+        var out: [(String, Bool)] = [], count = 0
+        func go(_ e: AXUIElement, _ inside: Bool) {
+            count += 1; guard count < 300 else { return }
+            let role = get(e, "AXRole") as? String ?? "", press = inside || ["AXButton", "AXPopUpButton", "AXMenuButton", "AXCheckBox", "AXRadioButton"].contains(role)
+            if get(e, "AXSubrole") as? String != "AXSecureTextField" {
+                let t = ["AXStaticText", "AXTextField"].contains(role) ? get(e, "AXValue") as? String : ["AXLink", "AXHeading", "AXImage"].contains(role) ? get(e, "AXTitle") as? String ?? get(e, "AXDescription") as? String : nil
+                if let t = t.map(clean), !t.isEmpty { out.append((t, !press)) }
+            }
+            for k in get(e, "AXChildren") as? [AXUIElement] ?? [] { go(k, press) }
+        }
+        go(top, false); return out
+    }
+    /// 요소마다 자기 줄의 글자. 표의 줄이면 그 줄, 아니면 다른 후보를 품지 않는 가장 큰 묶음, 후보가 하나뿐이면 글자가 있는 가장 가까운 묶음이다.
+    private static func lines(_ hits: [Node]) -> [[String]] {
+        let ways = hits.map { chain($0.el) }
+        return ways.enumerated().map { i, way in
+            if let row = way.first(where: { get($0, "AXRole") as? String == "AXRow" }) { return words(row).filter(\.own).map(\.text) }
+            if hits.count == 1 { for e in way.dropFirst() { let l = words(e).filter(\.own); if !l.isEmpty { return l.map(\.text) } }; return [] }
+            let mine = way.prefix { e in !ways.enumerated().contains { j, w in j != i && w.contains { CFEqual($0, e) } } }
+            let own = mine.last.map { words($0).filter(\.own).map(\.text) } ?? []
+            return own.isEmpty && !mine.isEmpty ? flat(way, mine.count, ways) : own
+        }
+    }
+    /// 크롬은 모양만 잡는 상자를 접근성에서 빼므로, 카드 여러 장의 글자와 버튼이 한 묶음에 차례로 늘어서기도 한다. 그때는 버튼 사이의 글자를 나눠 갖는다.
+    private static func flat(_ way: [AXUIElement], _ n: Int, _ ways: [[AXUIElement]]) -> [String] {
+        guard n < way.count else { return [] }
+        let top = way[n], kids = get(top, "AXChildren") as? [AXUIElement] ?? []; func place(_ e: AXUIElement) -> Int? { kids.firstIndex { CFEqual($0, e) } }
+        let cuts = ways.compactMap { w in w.firstIndex { CFEqual($0, top) }.flatMap { $0 > 0 ? place(w[$0 - 1]) : nil } }.sorted()
+        guard let at = place(way[n - 1]), let k = cuts.firstIndex(of: at), Set(cuts).count == cuts.count else { return [] }
+        return deal(zip([-1] + cuts, cuts + [kids.count]).map { a, b in kids[(a + 1)..<b].flatMap { words($0).filter(\.own).map(\.text) } }, k)
+    }
+    /// 버튼들로 자른 글자 조각에서 k 번째 버튼의 몫. 글자가 모두 버튼 앞에 있거나 모두 뒤에 있을 때만 나눈다. 앞뒤에 다 있으면 어느 쪽 글자인지 알 수 없어 나누지 않는다.
+    static func deal(_ parts: [[String]], _ k: Int) -> [String] {
+        guard parts.count >= 3, parts.indices.contains(k + 1), let first = parts.first, let last = parts.last else { return [] }
+        if last.isEmpty, parts.dropLast().allSatisfy({ !$0.isEmpty }) { return parts[k] }
+        if first.isEmpty, parts.dropFirst().allSatisfy({ !$0.isEmpty }) { return parts[k + 1] }
+        return []
+    }
+    private static func choose(_ near: String, _ lines: [[String]]) -> [Int] {
+        let q = clean(near), same = lines.indices.filter { lines[$0].contains { $0.compare(q, options: .caseInsensitive) == .orderedSame } }
+        return same.isEmpty ? lines.indices.filter { lines[$0].contains { $0.localizedCaseInsensitiveContains(q) } } : same
+    }
+    private static func beside(_ near: String, _ hits: [Node]) -> [Node] { hits.isEmpty || hits.count > 60 ? [] : choose(near, lines(hits)).map { hits[$0] } }
+    enum Named { case alone, near(String), no(String) }
+    /// 번호로 누른 요소를 다음에 이름만으로 다시 찾을 수 있는지. 이름이 겹치면 그 줄에만 있는 글자를 찾는다.
+    static func again(_ id: Int) -> Named {
+        guard let c = cache[id], !c.node.name.isEmpty else { return .no("uses a control without a name") }
+        let peers = cache.values.filter { $0.lot == c.lot }.map(\.node).sorted { $0.id < $1.id }, hits = matches(c.node.name, c.node.role, false, Reading(nodes: peers))
+        guard let at = hits.firstIndex(where: { $0.id == id }) else { return .no("uses \"\(c.node.name)\", which cannot be found again by name") }
+        if hits.count == 1 { return .alone }
+        let no = Named.no("uses one of \(hits.count) controls named \"\(c.node.name)\", and no text in its row tells it apart"); guard hits.count <= 60 else { return no }
+        let all = lines(hits), only = all[at].filter { (2...40).contains($0.count) && choose($0, all) == [at] }
+        // 가격이나 날짜는 바뀌기 쉬우므로 글자가 든 것을 먼저 쓴다
+        return (only.first { $0.contains(where: \.isLetter) && !$0.contains(where: \.isNumber) } ?? only.first { $0.contains(where: \.isLetter) } ?? only.first).map { .near($0) } ?? no
+    }
     /// 이름으로 요소를 찾는다. 아직 없으면 나타날 때까지 기다린다. 같은 이름이 여럿이면 고르지 않고 알려 준다.
-    static func find(_ name: String, role: String, typing: Bool, in w: Win, timeout: Double, stop: () -> Bool) throws -> (id: Int, reading: Reading) {
+    static func find(_ name: String, role: String, near: String = "", typing: Bool, in w: Win, timeout: Double, stop: () -> Bool) throws -> (id: Int, reading: Reading) {
         let q = clean(name), end = Date().addingTimeInterval(timeout); var deep: String?
         while true {
             if stop() { throw VMError("cancelled") }
-            let r = read(w, deep: deep); var list = matches(q, role, typing, r)
+            let r = read(w, deep: deep); var list = matches(q, role, typing, r, near: near)
             if list.count == 1 { return (list[0].id, r) }
             // 방금 누른 것이 메뉴를 펼쳤으면 항목은 따로 뜬 메뉴 창에 있다
-            if list.isEmpty { for m in menus(of: w) { let x = read(m), l = matches(q, role, typing, x); if l.count == 1 { return (l[0].id, x) }; list += l } }
+            if list.isEmpty { for m in menus(of: w) { let x = read(m), l = matches(q, role, typing, x, near: near); if l.count == 1 { return (l[0].id, x) }; list += l } }
             if list.count > 1 {
-                throw VMError("\(list.count) elements match \"\(q)\"; give element or role. " + list.prefix(6).map { "[\($0.id)] \($0.role) \"\($0.name)\" at \(Int($0.frame.midX - w.frame.minX)),\(Int($0.frame.midY - w.frame.minY))" }.joined(separator: "; "))
+                throw VMError("\(list.count) elements match \"\(q)\"" + (near.isEmpty ? "" : " beside \"\(near)\"") + "; give element or role, or near with a text in the same row. " + list.prefix(6).map { "[\($0.id)] \($0.role) \"\($0.name)\" at \(Int($0.frame.midX - w.frame.minX)),\(Int($0.frame.midY - w.frame.minY))" }.joined(separator: "; "))
             }
-            if deep == nil, r.web.isEmpty { deep = q; continue }   // 가려진 목록 줄까지 한 번 더 본다
-            guard Date() < end else { throw VMError("no \(typing ? "text field" : "control") named \"\(q)\" is on screen (waited \(String(format: "%.1f", timeout)) s)") }
+            if deep == nil, r.web.isEmpty { deep = near.isEmpty ? q : near; continue }   // 가려진 목록 줄까지 한 번 더 본다
+            guard Date() < end else { throw VMError("no \(typing ? "text field" : "control") named \"\(q)\"\(near.isEmpty ? "" : " in the same row as \"\(near)\"") is on screen (waited \(String(format: "%.1f", timeout)) s)") }
             usleep(60_000)
         }
     }

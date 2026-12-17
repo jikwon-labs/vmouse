@@ -29,11 +29,7 @@ try:
     W=[w for w in json.loads(txt(S.tool('windows',app='vmouse-target'))) if w['title']=='vmouse-target'][0]['window_id']
     print(txt(S.tool('read',window_id=W)))
     e=elem(S,W,'Press'); S.tool('click',element=e); time.sleep(.3); ok('번호로 버튼 누르기',seen('button-pressed')==1)
-    S.tool('click',element=e,button='right'); time.sleep(.5)
-    M=[w for w in json.loads(txt(S.tool('windows',app='target'))) if w['layer']>0]
-    if M:
-        r=txt(S.tool('read',window_id=M[0]['window_id'])); print(r); i=[l for l in r.split('\n') if '"Two"' in l]
-        if i: S.tool('click',element=int(i[0].split(']')[0][1:])); time.sleep(.6)
+    S.tool('steps',window_id=W,steps=[dict(action='click',element=e,button='right'),dict(action='click',find='Two',role='MenuItem')]); time.sleep(.6)
     ok('우클릭 메뉴를 읽고 고르기',seen('menu-picked Two')==1)
     d=elem(S,W,'삭제')
     S.start('click',element=d); p=panel('vmouse-testing'); ok('위험한 이름이면 저절로 묻기',bool(p) and seen('delete-pressed')==0)

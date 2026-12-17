@@ -4,6 +4,8 @@ import Cocoa
 import ApplicationServices
 
 enum Keys {
+    /// 사용자가 지금 글자 키를 누르고 있는지. 마지막으로 친 시각은 0.1~0.5초 늦게 바뀌지만 이것은 1ms 만에 바뀐다(실측). 보조키는 뺀다.
+    static func down() -> Bool { (0..<128).contains { !(54...63).contains($0) && CGEventSource.keyState(.hidSystemState, key: CGKeyCode($0)) } }
     static let codes: [String: CGKeyCode] = {
         var m: [String: CGKeyCode] = ["enter": 36, "return": 36, "tab": 48, "space": 49, "delete": 51, "backspace": 51, "esc": 53, "escape": 53, "forwarddelete": 117, "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
             "left": 123, "right": 124, "down": 125, "up": 126, "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111]
@@ -158,11 +160,18 @@ extension VMouse {
         return Sky.front()?.pid == win.pid && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < s
     }
     /// 클릭하면 글자 커서가 옮겨간다. 사용자가 이 앱에서 타이핑 중이면 멈출 때까지 잠깐 기다린다.
-    func waitForUser(stop: () -> Bool) throws {
-        let end = Date().addingTimeInterval(6)
-        while userTyping(within: 1.5) {
+    /// anywhere: 뒤에 있는 앱이 메뉴를 펼치면 맥이 키보드를 그 메뉴로 넘긴다(StealKeyFocus). 그래서 메뉴를 펼칠 때는 사용자가 어느 앱에서든 치고 있지 않아야 한다.
+    func waitForUser(anywhere: Bool = false, stop: () -> Bool) throws {
+        let end = Date().addingTimeInterval(anywhere ? 20 : 6); var last = Date.distantPast
+        // 방금 치기 시작한 것은 마지막으로 친 시각에 아직 안 나타난다. 잠깐 지켜보고, 손이 멈춘 지 1.5초가 지나야 한다
+        func busy() -> Bool {
+            if userTyping(within: 1.5) { return true }; guard anywhere else { return false }
+            for _ in 0..<50 { if Keys.down() { last = Date(); return true }; usleep(5_000) }
+            return min(Date().timeIntervalSince(last), CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown)) < 1.5
+        }
+        while busy() {
             if stop() { throw VMError("cancelled") }
-            guard Date() < end else { throw VMError("the user is typing in \(win.app) right now, so nothing was clicked. Try again later") }
+            guard Date() < end else { throw VMError(anywhere ? "the user keeps typing, and opening a menu in \(win.app) would take their keyboard, so nothing was clicked. Try again later" : "the user is typing in \(win.app) right now, so nothing was clicked. Try again later") }
             usleep(100_000)
         }
     }
@@ -177,7 +186,7 @@ extension VMouse {
     func key(_ name: String, mods: CGEventFlags) throws {
         guard let code = Keys.codes[name] else { throw VMError("모르는 키 \(name)") }
         // 뒤에서 막 켜진 앱은 창을 한 번 누르기 전까지 메뉴 단축키를 실행하지 않는다(실측: 텍스트 편집기)
-        if mods.contains(.maskCommand), win.layer == 0 { try prime() }
+        if mods.contains(.maskCommand), win.layer == 0 { try rouse() }
         try send(code, nil, mods); wait(20)   // 글자를 덧붙이면 메뉴 단축키가 실행되지 않는다(실측)
     }
     /// 한 글자씩 친다. 도중에 글자 커서가 다른 칸으로 옮겨가면 바로 멈춘다.
