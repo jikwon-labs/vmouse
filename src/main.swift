@@ -1,6 +1,16 @@
 import Cocoa
 setvbuf(stdout, nil, _IOLBF, 0)
 if CommandLine.arguments.dropFirst().first == "mcp" { runMCP() }
+// 권한이 있는지 알려 주고, --ask 를 주면 없는 권한의 맥 창을 띄운다
+if CommandLine.arguments.dropFirst().first == "doctor" {
+    let keys = CGPreflightPostEventAccess(), screen = CGPreflightScreenCaptureAccess()
+    print("손쉬운 사용 \(keys ? "있음" : "없음"), 화면 기록 \(screen ? "있음" : "없음"), 시스템 함수 \(Sky.ready ? "찾음" : "못 찾음")")
+    if CommandLine.arguments.contains("--ask") {
+        if !keys { _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
+        if !screen { CGRequestScreenCaptureAccess() }
+    }
+    exit(keys && screen && Sky.ready ? 0 : 1)
+}
 var a = Array(CommandLine.arguments.dropFirst())
 func opt(_ n: String) -> String? { guard let i = a.firstIndex(of: "--" + n), i + 1 < a.count else { return nil }; let v = a[i + 1]; a.removeSubrange(i...i + 1); return v }
 func flag(_ n: String) -> Bool { guard let i = a.firstIndex(of: "--" + n) else { return false }; a.remove(at: i); return true }
@@ -30,7 +40,7 @@ do {
     case "scroll": try m().scroll(CGPoint(x: try n(1), y: try n(2)), dx: Int32(try n(3)), dy: Int32(try n(4)), mods: mods)
     case "shot": guard a.count > 1 else { throw VMError("파일 경로가 필요합니다") }; try shot(try window(UInt32(try n(0))), to: a[1])
     case "release": try m().release()
-    default: print("windows | read W [QUERY] | move|click W X Y | drag W X Y X2 Y2 | scroll W X Y DX DY | release W | shot W FILE | mcp")
+    default: print("windows | read W [QUERY] | move|click W X Y | drag W X Y X2 Y2 | scroll W X Y DX DY | release W | shot W FILE | doctor [--ask] | mcp")
     }
     // 보내자마자 끝나면 마지막 이벤트가 버려진다. 드래그는 놓은 뒤 앱이 앞으로 나올 수 있어 더 기다린다.
     guardFront?.finish(after: cmd == "drag" ? 700 : 150)

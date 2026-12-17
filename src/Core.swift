@@ -203,7 +203,11 @@ final class VMouse {
 
     init(_ id: UInt32) throws {
         guard Sky.ready else { throw VMError("이 macOS 에서 필요한 시스템 함수를 찾지 못했습니다") }
-        guard CGPreflightPostEventAccess() else { throw VMError("손쉬운 사용 권한이 필요합니다") }
+        guard CGPreflightPostEventAccess() else {
+            // 맥의 권한 창을 띄우고 목록에 이름을 올린다. 켜는 것은 사용자가 한다
+            _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+            throw VMError("손쉬운 사용 권한이 필요합니다. Tell the user to turn on vmouse, or the app that runs it, in System Settings > Privacy & Security > Accessibility (Device Control and Data Access on some macOS versions), then try again")
+        }
         win = try window(id)
         guard win.pid != getpid(), win.app != "vmouse" else { throw VMError("vmouse 자신의 창(허락 버튼)은 누를 수 없습니다") }
     }

@@ -81,3 +81,11 @@ AI 커서는 MCP 로 쓸 때만 보인다. 마지막 동작 뒤 3초쯤 지나�
 시안은 `design/cursor-options.html`(커서), `design/approve-options.html`(수락/거절, B 로 정함).
 
 이벤트 구성은 [trycua/cua](https://github.com/trycua/cua)(MIT)의 cua-driver 를 참고했다.
+
+## 권한
+
+맥은 vmouse 를 실행한 앱이나 vmouse 자신에게 "손쉬운 사용"(macOS 27.0~27.2 는 "기기 제어 및 데이터 접근")과 "화면 기록" 권한을 묻는다. 터미널이나 어사이드에서 쓰면 그 앱의 권한을 쓰고, Claude 데스크톱 앱에서 쓰면 목록의 `vmouse` 를 켜야 한다.
+
+- `./vmouse doctor` 는 지금 권한이 있는지 알려 주고, `./vmouse doctor --ask` 는 없는 권한의 맥 창을 띄운다.
+- 목록에 켜져 있는데도 없다고 나오면 서명이 바뀌기 전의 옛 항목이다. `−` 로 빼고 다시 켠다.
+- `build.sh` 는 Apple Development 인증서가 있으면 그것으로 서명해, 다시 빌드해도 권한이 유지된다. 없으면 임시 서명이라 빌드할 때마다 다시 켜야 한다.

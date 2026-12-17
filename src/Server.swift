@@ -4,6 +4,7 @@ import ScreenCaptureKit
 
 /// 창 하나만(딸린 메뉴·시트 제외) 찍는다. 이미지 1픽셀 = 창 좌표 1포인트. part 를 주면 그 부분만 크게 찍는다.
 func shot(_ w: Win, to path: String, part: CGRect? = nil, scale: CGFloat = 1) throws {
+    guard CGPreflightScreenCaptureAccess() else { CGRequestScreenCaptureAccess(); throw VMError("화면 기록 권한이 필요합니다. Tell the user to turn on vmouse, or the app that runs it, in System Settings > Privacy & Security > Screen Recording, then restart that app") }
     final class Box: @unchecked Sendable { var r: Result<CGImage, Error> = .failure(VMError("창 캡처 시간 초과")) }
     let box = Box(), sem = DispatchSemaphore(value: 0)
     Task.detached {
