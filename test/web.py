@@ -1,6 +1,6 @@
 # 뒤에 있는 Chromium 창의 웹 요소를 접근성 번호로 누르기 + 질문 말풍선 그림. ./build.sh test 뒤에 실행한다.
 import json,subprocess,time,os,base64,tempfile
-os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..')
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); os.environ['VMOUSE_DATA']=os.path.abspath('out/data')
 prof=tempfile.mkdtemp(dir='out'); prof=os.path.abspath(prof)
 subprocess.run(['open','-g','-n','-a',os.path.expanduser('~/.agent-browser/browsers/chrome-158.0.8127.88/Google Chrome for Testing.app'),'--args','--user-data-dir='+prof,'--no-first-run','--no-default-browser-check','--window-size=700,600','--window-position=150,150','--app=file://'+os.path.abspath('test/web.html')]); time.sleep(5)
 S=subprocess.Popen(['./out/vmouse-testing','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); fails=[]

@@ -143,10 +143,10 @@ extension Access {
 
 extension VMouse {
     private func wait(_ ms: Double) { usleep(useconds_t(ms * 1000)) }
-    private func send(_ code: CGKeyCode, _ text: String?, _ f: CGEventFlags) throws {
+    private func send(_ code: CGKeyCode, _ text: [UniChar]?, _ f: CGEventFlags) throws {
         for down in [true, false] {
             guard let e = CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: code, keyDown: down) else { throw VMError("키 이벤트 생성 실패") }
-            if let text { let u = Array(text.utf16); e.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u) }
+            if let u = text { e.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u) }
             e.flags = f; Sky.postToPid!(win.pid, e); wait(2)
         }
     }
@@ -181,10 +181,11 @@ extension VMouse {
         try send(code, nil, mods); wait(20)   // 글자를 덧붙이면 메뉴 단축키가 실행되지 않는다(실측)
     }
     /// 한 글자씩 친다. 도중에 글자 커서가 다른 칸으로 옮겨가면 바로 멈춘다.
-    func type(_ text: String, into e: AXUIElement?, stop: () -> Bool) throws {
+    /// web: 크롬 계열은 이모지 하나만 든 키 신호를 버릴 때가 있다(한글 자판에서 실측). 이모지는 속으로 여러 칸이라 한 칸씩 나눠 보내면 들어간다.
+    func type(_ text: String, into e: AXUIElement?, web: Bool, stop: () -> Bool) throws {
         var parts: [String] = []
         for c in text.replacingOccurrences(of: "\r\n", with: "\n") {   // 긴 글은 묶어서 보낸다(이벤트 하나에 20칸까지)
-            if c != "\n", text.count > 200, let l = parts.last, l != "\n", l.utf16.count + String(c).utf16.count <= 20 { parts[parts.count - 1].append(c) } else { parts.append(String(c)) }
+            if c != "\n", text.count > 200, !(web && String(c).utf16.count > 1), let l = parts.last, l != "\n", !(web && l.count == 1 && l.utf16.count > 1), l.utf16.count + String(c).utf16.count <= 20 { parts[parts.count - 1].append(c) } else { parts.append(String(c)) }
         }
         var done = 0
         for (i, p) in parts.enumerated() {
@@ -192,7 +193,7 @@ extension VMouse {
             if userTyping(within: 0.3) { throw VMError("stopped after \(done) characters because the user started typing in \(win.app)") }
             if i % 8 == 0, let e, !Access.holds(e, win) { throw VMError("stopped after \(done) characters because the keyboard focus moved to another field; call read again") }
             // 줄바꿈은 ⇧Enter 로 보낸다. 채팅 앱에서 그냥 Enter 는 전송이다
-            if p == "\n" { try send(36, nil, .maskShift) } else { try send(0, p, []) }
+            if p == "\n" { try send(36, nil, .maskShift) } else if web, p.count == 1 { for u in p.utf16 { try send(0, [u], []) } } else { try send(0, Array(p.utf16), []) }
             done += p.count; wait(p.count > 1 ? 12 : 2)
         }
         wait(30)

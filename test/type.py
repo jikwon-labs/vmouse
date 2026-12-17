@@ -1,6 +1,6 @@
 # 뒤에 있는 일반 앱과 Chromium 창에 글자와 키 보내기. ./build.sh test 뒤에 실행한다.
 import json,subprocess,time,os,tempfile
-os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..')
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); os.environ['VMOUSE_DATA']=os.path.abspath('out/data')
 F=subprocess.Popen(['./out/fields'],stdout=open('out/f.log','w')); prof=os.path.abspath(tempfile.mkdtemp(dir='out'))
 subprocess.run(['open','-g','-n','-a',os.path.expanduser('~/.agent-browser/browsers/chrome-158.0.8127.88/Google Chrome for Testing.app'),'--args','--user-data-dir='+prof,'--no-first-run','--no-default-browser-check','--window-size=700,600','--window-position=150,150','--app=file://'+os.path.abspath('test/input.html')]); time.sleep(5)
 w=subprocess.Popen(['./out/watch','45'],stdout=subprocess.PIPE,text=True)

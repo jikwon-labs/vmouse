@@ -79,7 +79,8 @@ enum Access {
     struct Reading { var nodes: [Node] = [], web: [String] = [], poor: String?, cut = false, offscreen = 0 }
 
     /// 스크롤로 가려진 목록 줄은 세기만 한다(파일이 많은 Finder 창은 다 읽으면 5초가 걸린다). deep 을 주면 그 글자가 든 줄만 마저 읽는다.
-    static func read(_ w: Win, deep: String? = nil) -> Reading {
+    static func read(_ w: Win, deep: String? = nil) -> Reading { let r = load(w, deep: deep); if page[w.id] == nil { page[w.id] = site(r) }; return r }
+    private static func load(_ w: Win, deep: String?) -> Reading {
         // 앱의 역할을 물어봐야 Chromium 이 웹 정보를 켠다. 창만 물으면 켜질 때도 있고 10초 넘게 안 켜질 때도 있다(실측)
         let kind = chromium(w.pid); if kind != .no { _ = get(app(w.pid), "AXRole") }
         var r = walk(w, deep)
@@ -115,6 +116,10 @@ enum Access {
     }
     static func isBrowser(_ w: Win) -> Bool { chromium(w.pid) != .no || ["Safari", "Firefox"].contains(w.app) }
     static func owner(of id: Int) -> UInt32? { cache[id]?.window }
+    static func known(_ id: Int) -> (name: String, role: String)? { cache[id].map { ($0.node.name, $0.node.role) } }
+    /// 동작을 시작할 때 떠 있던 웹 페이지의 사이트. 저장한 작업을 엉뚱한 페이지에서 시작하지 않게 한다.
+    static var page: [UInt32: String] = [:]
+    static func site(_ r: Reading) -> String { r.web.lazy.compactMap { $0.components(separatedBy: " | ").last }.compactMap { URL(string: $0).flatMap { u in u.host ?? (u.isFileURL ? u.path : nil) } }.first ?? "" }
     /// 켜 둔 설정을 되돌린다.
     static func sleep(_ pid: pid_t) { if woken.remove(pid) != nil { AXUIElementSetAttributeValue(app(pid), "AXManualAccessibility" as CFString, kCFBooleanFalse) } }
     static func sleepAll() { for p in Array(woken) { sleep(p) }; plain() }

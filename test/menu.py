@@ -1,8 +1,8 @@
 # 우클릭 메뉴 고르기를 여러 번 반복해 성공률을 잰다. 인자: 횟수
 import json,subprocess,time,os,sys
-os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..')
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); os.environ['VMOUSE_DATA']=os.path.abspath('out/data')
 T=subprocess.Popen(['./out/target'],stdout=open('out/n.log','w')); time.sleep(1.5)
-S=subprocess.Popen(['./vmouse','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+S=subprocess.Popen(['./out/vmouse-testing','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
 def tool(t,**a): S.stdin.write(json.dumps(dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name=t,arguments=a)))+'\n'); S.stdin.flush(); return json.loads(S.stdout.readline())['result']['content'][0]['text']
 def wins(): return json.loads(tool('windows',app='target'))
 def picks(): return sum('menu-picked Two' in l for l in open('out/n.log'))

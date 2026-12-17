@@ -1,6 +1,6 @@
 # 허락 범위, 터미널 막기, 타이핑 중 기다리기, 여러 AI, 메뉴 막대, 긴 목록 찾기, 확대 캡처. ./build.sh test 뒤에 실행한다.
 import json,subprocess,time,os,tempfile,threading,shutil,base64,struct
-os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); fails=[]
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); os.environ['VMOUSE_DATA']=os.path.abspath('out/data'); fails=[]
 CFT=os.path.expanduser('~/.agent-browser/browsers/chrome-158.0.8127.88/Google Chrome for Testing.app')
 def ok(n,c,i=''): print('통과' if c else '실패',n,i); c or fails.append(n)
 class Srv:
@@ -42,7 +42,7 @@ try:
 finally:
     S.p.kill(); subprocess.run(['pkill','-f','user-data-dir='+prof]); os.path.exists(flag) and os.remove(flag); time.sleep(1); shutil.rmtree(prof,ignore_errors=True)
 # 여러 AI 가 동시에
-subprocess.run(['open','-g','-a','Calculator']); time.sleep(1.5); N=list('98765')+['곱하기']+list('4321')+['빼기']+list('1000')+['등호']; A=[Srv('./vmouse') for _ in range(3)]; out=[]
+subprocess.run(['open','-g','-a','Calculator']); time.sleep(1.5); N=list('98765')+['곱하기']+list('4321')+['빼기']+list('1000')+['등호']; A=[Srv('./out/vmouse-testing') for _ in range(3)]; out=[]
 A[0].t('key',app='계산기',key='esc',count=3)
 f=lambda s:out.append(s.t('steps',app='계산기',then_read='StaticText',steps=[dict(action='key',key='esc'),dict(action='click',names=N)]))
 th=[threading.Thread(target=f,args=(s,)) for s in A]; [x.start() for x in th]; [x.join() for x in th]

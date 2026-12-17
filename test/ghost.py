@@ -1,8 +1,8 @@
 # 실제 AI 커서를 동작 도중에 찍는다: python3 test/ghost.py → out/ghost-*.png
 import json,subprocess,time,os,threading
-os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..')
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); os.environ['VMOUSE_DATA']=os.path.abspath('out/data')
 T=subprocess.Popen(['./out/target','front'],stdout=open('out/g.log','w')); time.sleep(1.5)
-S=subprocess.Popen(['./vmouse','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); n=0
+S=subprocess.Popen(['./out/vmouse-testing','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); n=0
 W=subprocess.Popen(['./out/watch','22'],stdout=subprocess.PIPE,text=True); time.sleep(1.2)
 def rpc(m,p={}):
     global n; n+=1; S.stdin.write(json.dumps(dict(jsonrpc='2.0',id=n,method=m,params=p))+'\n'); S.stdin.flush(); return json.loads(S.stdout.readline())

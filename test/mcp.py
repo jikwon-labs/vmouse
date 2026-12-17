@@ -1,8 +1,8 @@
 import json,subprocess,time,base64,os
-os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..')
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); os.environ['VMOUSE_DATA']=os.path.abspath('out/data')
 log=open('out/m.log','w'); T=subprocess.Popen(['./out/target'],stdout=log); time.sleep(1.5)
 w=subprocess.Popen(['./out/watch','14'],stdout=subprocess.PIPE,text=True); time.sleep(1.2)
-S=subprocess.Popen(['./vmouse','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); n=0
+S=subprocess.Popen(['./out/vmouse-testing','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); n=0
 def rpc(m,p={}):
     global n; n+=1; S.stdin.write(json.dumps(dict(jsonrpc='2.0',id=n,method=m,params=p))+'\n'); S.stdin.flush(); return json.loads(S.stdout.readline())
 def tool(t,**a): r=rpc('tools/call',dict(name=t,arguments=a))['result']; return r

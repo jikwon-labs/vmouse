@@ -1,6 +1,6 @@
 # 접근성으로 읽고 누르기 + 수락/거절 버튼. ./build.sh test 뒤에 실행한다.
 import json,subprocess,time,os,shutil,threading,queue
-os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..')
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); os.environ['VMOUSE_DATA']=os.path.abspath('out/data')
 shutil.copy('vmouse','out/vmouse-copy')   # 이름만 다른 실제 판. 자기 창 막기(이름 검사)를 비켜 가서 '사람 클릭만' 검사를 따로 본다
 log=open('out/a.log','w'); T=subprocess.Popen(['./out/target','front'],stdout=log); time.sleep(1.5)
 fails=[]

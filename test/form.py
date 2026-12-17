@@ -1,7 +1,7 @@
 # 켜져 있는 어사이드에 test/form.html 을 새 탭으로 열고 체크박스, 선택 상자, 슬라이더, 입력칸을 확인한 뒤 탭을 닫는다.
 import json,subprocess,time,os,re
-os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..')
-S=subprocess.Popen(['./vmouse','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); fails=[]
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); os.environ['VMOUSE_DATA']=os.path.abspath('out/data')
+S=subprocess.Popen(['./out/vmouse-testing','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); fails=[]
 def tool(t,**a): S.stdin.write(json.dumps(dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name=t,arguments=a)))+'\n'); S.stdin.flush(); return json.loads(S.stdout.readline())['result']['content'][0]['text']
 def ok(n,c,i=''): print('통과' if c else '실패',n,i); c or fails.append(n)
 def line(q,role): return next((l for l in tool('read',window_id=W,query=q).split('\n') if role in l),'')

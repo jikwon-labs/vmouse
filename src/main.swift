@@ -11,6 +11,19 @@ if CommandLine.arguments.dropFirst().first == "doctor" {
     }
     exit(keys && screen && Sky.ready ? 0 : 1)
 }
+// 저장한 작업, 앱 규칙, 기록. 허락이 필요하면 MCP 로 쓸 때와 똑같이 화면에서 묻는다
+switch CommandLine.arguments.dropFirst().first {
+case "run":
+    let l = Array(CommandLine.arguments.dropFirst(2)); guard let name = l.first else { print(Routine.list()); exit(0) }
+    var inputs: [String: String] = [:]
+    for p in l.dropFirst() { guard let i = p.firstIndex(of: "=") else { print("값은 이름=내용 으로 주세요: \(p)"); exit(1) }; inputs[String(p[..<i])] = String(p[p.index(after: i)...]) }
+    runMCP { g, v in try routine(["do": "run", "name": name, "inputs": inputs], g, v).compactMap { $0["text"] as? String }.joined(separator: "\n") }
+case "rules":
+    let l = Array(CommandLine.arguments.dropFirst(2)); runMCP { g, v in try rules(l.first, l.dropFirst().first, g, v) }
+case "log":
+    let l = Array(CommandLine.arguments.dropFirst(2)), d = l.first.flatMap(Int.init); print(Journal.text(days: min(30, d ?? 1), app: (d == nil ? l : Array(l.dropFirst())).first ?? "")); exit(0)
+default: break
+}
 var a = Array(CommandLine.arguments.dropFirst())
 func opt(_ n: String) -> String? { guard let i = a.firstIndex(of: "--" + n), i + 1 < a.count else { return nil }; let v = a[i + 1]; a.removeSubrange(i...i + 1); return v }
 func flag(_ n: String) -> Bool { guard let i = a.firstIndex(of: "--" + n) else { return false }; a.remove(at: i); return true }
@@ -22,6 +35,10 @@ do {
     let noPrimer = flag("no-primer")
     func n(_ i: Int) throws -> Double { guard i < a.count, let v = Double(a[i]) else { throw VMError("숫자 인자가 부족합니다") }; return v }
     func m() throws -> VMouse { try VMouse(UInt32(try n(0))) }
+    if !["windows", "help"].contains(cmd), let id = a.first.flatMap({ UInt32($0) }), let w = try? window(id) {
+        let l = try Rules.level(w), looks = ["read", "shot", "release"].contains(cmd)
+        if l == .block || (l != .normal && !looks) { throw VMError("\(w.app) 은 규칙이 '\(l.ko)'라서 명령줄에서 하지 않습니다") }
+    }
     let guardFront = ["windows", "read", "shot", "help"].contains(cmd) ? nil : FrontGuard(target: try window(UInt32(try n(0))).pid)
     switch cmd {
     case "windows":
@@ -40,7 +57,7 @@ do {
     case "scroll": try m().scroll(CGPoint(x: try n(1), y: try n(2)), dx: Int32(try n(3)), dy: Int32(try n(4)), mods: mods)
     case "shot": guard a.count > 1 else { throw VMError("파일 경로가 필요합니다") }; try shot(try window(UInt32(try n(0))), to: a[1])
     case "release": try m().release()
-    default: print("windows | read W [QUERY] | move|click W X Y | drag W X Y X2 Y2 | scroll W X Y DX DY | release W | shot W FILE | doctor [--ask] | mcp")
+    default: print("windows | read W [QUERY] | move|click W X Y | drag W X Y X2 Y2 | scroll W X Y DX DY | release W | shot W FILE | doctor [--ask] | run [NAME [값이름=내용 ...]] | rules [APP [묻기|보기만|금지|기본]] | log [DAYS] [APP] | mcp")
     }
     // 보내자마자 끝나면 마지막 이벤트가 버려진다. 드래그는 놓은 뒤 앱이 앞으로 나올 수 있어 더 기다린다.
     guardFront?.finish(after: cmd == "drag" ? 700 : 150)

@@ -37,11 +37,50 @@ claude mcp add --scope user vmouse -- "$PWD/vmouse" mcp   # Claude Code 에 등�
 - 한 동작이 실패하면 거기서 멈추고 어디까지 했는지 알려 준다.
 - 보내기, 삭제 같은 버튼은 여러 동작 중간에 있어도 그때 묻는다. 거절하면 뒤 동작도 하지 않는다.
 
+## 저장해 두고 다시 하기
+
+AI 가 한 번 성공한 일에 이름을 붙여 두면 다음부터는 AI 가 다시 궁리하지 않는다. AI 에게 "방금 한 일을 송장 내려받기로 저장해 줘"라고 하면 된다(`routine`).
+
+```bash
+./vmouse run                              # 저장한 작업 보기
+./vmouse run "송장 내려받기"                # AI 없이 다시 하기
+./vmouse run "상품 찾기" 검색어=양말         # 매번 다른 값을 넣는 작업
+```
+
+- 번호와 좌표는 다음에 달라지므로 버튼 이름으로만 저장한다. 끌기와 좌표로 누른 일은 저장하지 않는다.
+- 보내기, 결제 같은 버튼은 다시 할 때도 매번 묻는다. 명령줄에서 해도 같다.
+- 화면이 달라 버튼을 못 찾으면 멈추고 어디까지 했는지 알려 준다. 브라우저는 저장할 때와 같은 사이트가 맨 앞 창에 있어야 시작한다.
+- 저장할 때 `expect` 로 끝나면 보여야 할 글자를 정하면, 그 글자가 나와야 끝난 것으로 본다.
+- 입력한 글이 작업 파일에 그대로 저장된다. 비밀번호 칸에는 애초에 입력하지 않는다.
+
+## 앱마다 다른 규칙
+
+```bash
+./vmouse rules                  # 규칙 보기
+./vmouse rules 카카오톡 묻기      # 묻기, 보기만, 금지, 기본
+```
+
+- 묻기: 누르거나 입력할 때마다 먼저 묻는다(`steps` 는 한 번). 읽기와 스크롤은 묻지 않는다.
+- 보기만: 읽고 찍고 스크롤만 한다. 금지: 읽지도 찍지도 열지도 않고 창 제목도 알려 주지 않는다.
+- 기본보다 엄격하게만 정할 수 있다. 엄격하게는 바로 바뀌고, 풀 때는 화면에서 허락을 눌러야 한다.
+- 앱 단위다. 브라우저 안의 사이트마다 따로 정할 수는 없다.
+- vmouse 안에서만 지켜진다. 셸을 쓸 수 있는 AI 는 규칙 파일을 직접 고치거나 다른 방법으로 앱을 조작할 수 있다.
+
+## 한 일 기록
+
+`./vmouse log`(오늘), `./vmouse log 7 카카오톡`(7일, 앱 하나). AI 에게 물어봐도 된다(`history`).
+
+- 시각, 어느 AI 인지, 앱, 누른 이름, 허락과 거절을 남긴다. 입력한 글은 글자 수만, 창 제목은 남기지 않는다. 읽거나 찍은 것은 남기지 않는다.
+- "했다"는 신호를 보냈다는 뜻이다. 앱이 받아들였는지까지 보장하지 않는다.
+
+규칙, 기록, 저장한 작업은 이 맥의 `~/Library/Application Support/vmouse` 에만 있고 나만 읽을 수 있다. 기록은 30일 뒤 지운다.
+
 ## 글자 입력
 
 `type` 은 글자를, `key` 는 Enter, Tab, 단축키를 그 창에만 보낸다. 한글 자판이 켜져 있어도 완성된 글자로 들어간다.
 
 - 줄바꿈은 ⇧Enter 로 보낸다. 채팅 앱에서 Enter 는 전송이기 때문이다.
+- 넣은 글과 칸에 나타난 글이 다르면 알려 준다.
 - 비밀번호 칸과 터미널 앱에는 입력하지 않는다.
 - 사용자가 같은 앱에서 타이핑 중이거나 글자 커서가 다른 칸으로 옮겨가면 멈춘다.
 - 전송될 수 있는 Enter, 삭제 키, 앱 종료, 이름이 위험한 메뉴의 단축키는 먼저 묻는다.
@@ -76,7 +115,7 @@ AI 커서는 MCP 로 쓸 때만 보인다. 마지막 동작 뒤 3초쯤 지나�
 
 ## 확인
 
-`./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더), `python3 test/steps.py`(계산기와 어사이드에서 여러 동작을 한 번에), `python3 test/keys.py`(웹 버튼 20개를 잇달아 20번), `python3 test/first.py`(크롬 창이 비활성이 된 뒤의 첫 클릭), `python3 test/safety.py`(허락 범위, 터미널 막기, 여러 AI, 메뉴 막대, 목록 찾기, 확대 캡처).
+`./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더), `python3 test/steps.py`(계산기와 어사이드에서 여러 동작을 한 번에), `python3 test/keys.py`(웹 버튼 20개를 잇달아 20번), `python3 test/first.py`(크롬 창이 비활성이 된 뒤의 첫 클릭), `python3 test/safety.py`(허락 범위, 터미널 막기, 여러 AI, 메뉴 막대, 목록 찾기, 확대 캡처), `python3 test/keep.py`(저장한 작업, 앱 규칙, 기록). 시험은 실제 규칙과 기록 대신 `out/` 의 폴더를 쓴다.
 `out/vmouse-testing` 은 프로그램 클릭으로도 수락되는 시험용이라 실제로 쓰지 않는다.
 시안은 `design/cursor-options.html`(커서), `design/approve-options.html`(수락/거절, B 로 정함).
 

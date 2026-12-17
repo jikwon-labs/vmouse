@@ -1,7 +1,7 @@
 # 여러 동작을 한 번에 보내기. 계산기와, 켜져 있는 어사이드에 띄운 test/form.html 로 확인한다.
 import json,subprocess,time,os
-os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..')
-S=subprocess.Popen(['./vmouse','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); fails=[]
+os.chdir(os.path.dirname(os.path.abspath(__file__))+'/..'); os.environ['VMOUSE_DATA']=os.path.abspath('out/data')
+S=subprocess.Popen(['./out/vmouse-testing','mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); fails=[]
 def raw(t,**a): S.stdin.write(json.dumps(dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name=t,arguments=a)))+'\n'); S.stdin.flush(); return json.loads(S.stdout.readline())['result']
 def tool(t,**a): return '\n'.join(c.get('text','') for c in raw(t,**a)['content'])
 def ok(n,c,i=''): print('통과' if c else '실패',n,i); c or fails.append(n)
