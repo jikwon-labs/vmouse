@@ -190,3 +190,7 @@ AI 가 vmouse 를 켜면 하루에 한 번 GitHub 의 최신 릴리스를 본다
 `scripts/release.sh 0.9.0` 이 버전 올리기, 시험, 서명과 애플 공증, 커밋과 태그, push, GitHub 릴리스까지 한다. 올리기 전에 한 번 묻는다. `DRY_RUN=1` 을 붙이면 공증받은 `out/release/vmouse.dmg` 까지만 만들고 올리지 않는다. 화면 시험은 먼저 가상 맥에서 `test/all.sh screen` 으로 한다. 버전은 `src/Update.swift` 한 곳에만 있다.
 
 Developer ID 인증서와 공증 계정(키체인의 `symboard-notary`)이 있어야 한다.
+
+## 라이선스
+
+MIT. 누구나 쓰고, 고치고, 나눠 줄 수 있다. 저작권 표시와 라이선스 글만 함께 남기면 된다. 자세한 것은 `LICENSE`.
