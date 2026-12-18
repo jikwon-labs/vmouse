@@ -2,7 +2,7 @@
 // 보내는 것은 vmouse 의 버전뿐이다. `vmouse update off` 로 끈다.
 import Foundation
 
-let version = "0.8.0"   // 버전은 여기 한 곳에만 둔다. scripts/release.sh 가 올린다
+let version = "0.9.0"   // 버전은 여기 한 곳에만 둔다. scripts/release.sh 가 올린다
 
 enum Update {
     static let repo = "jikwon-labs/vmouse", page = "https://github.com/\(repo)/releases/latest", day = 86_400.0
