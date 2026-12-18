@@ -52,7 +52,7 @@ enum Update {
     /// 앱으로 설치했으면 새 앱을 받게 하고, 소스로 만들었으면 다시 만들게 한다.
     static var how: String {
         let path = Bundle.main.bundlePath
-        return path.hasSuffix(".app") ? "download vmouse.zip from \(page) and replace \(path)" : "run git pull and ./build.sh in \(path), or download vmouse.zip from \(page)"
+        return path.hasSuffix(".app") ? "download vmouse.dmg from \(page) and replace \(path)" : "run git pull and ./build.sh in \(path), or download vmouse.dmg from \(page)"
     }
     /// 사용자에게 전할 말. 같은 버전은 일주일에 한 번만 알린다.
     static func note(_ s: [String: Any], current: String = version, now: Double = Date().timeIntervalSince1970) -> String? {

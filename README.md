@@ -4,7 +4,7 @@
 
 ## 설치
 
-[릴리스](https://github.com/jikwon-labs/vmouse/releases/latest)에서 `vmouse.zip` 을 받아 풀고, Finder 에서 `vmouse.app` 을 응용 프로그램 폴더로 끌어 옮겨 한 번 연다. AI 에 등록하는 명령과 권한 상태가 나온다. Apple Silicon, macOS 14.2 이상에서 열린다(확인한 것은 macOS 27.2).
+[릴리스](https://github.com/jikwon-labs/vmouse/releases/latest)에서 `vmouse.dmg` 를 받아 열고, `vmouse.app` 을 옆에 있는 Applications 폴더로 끌어 옮긴 뒤 응용 프로그램 폴더에서 한 번 연다. AI 에 등록하는 명령과 권한 상태가 나온다. Apple Silicon, macOS 14.2 이상에서 열린다(확인한 것은 macOS 27.2).
 
 ## 쓰는 법
 
@@ -176,6 +176,6 @@ AI 가 vmouse 를 켜면 하루에 한 번 GitHub 의 최신 릴리스를 본다
 
 ## 배포
 
-`scripts/release.sh 0.9.0` 이 버전 올리기, 시험, 서명과 애플 공증, 커밋과 태그, push, GitHub 릴리스까지 한다. 올리기 전에 한 번 묻는다. `DRY_RUN=1` 을 붙이면 공증까지만 하고 올리지 않는다. 화면 시험은 먼저 가상 맥에서 `test/all.sh screen` 으로 한다. 버전은 `src/Update.swift` 한 곳에만 있다.
+`scripts/release.sh 0.9.0` 이 버전 올리기, 시험, 서명과 애플 공증, 커밋과 태그, push, GitHub 릴리스까지 한다. 올리기 전에 한 번 묻는다. `DRY_RUN=1` 을 붙이면 공증받은 `out/release/vmouse.dmg` 까지만 만들고 올리지 않는다. 화면 시험은 먼저 가상 맥에서 `test/all.sh screen` 으로 한다. 버전은 `src/Update.swift` 한 곳에만 있다.
 
 Developer ID 인증서와 공증 계정(키체인의 `symboard-notary`)이 있어야 한다.
