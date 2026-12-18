@@ -1,261 +1,66 @@
 # vmouse
 
-**AI 가 내 맥의 앱을 누르는 동안, 나는 내 마우스와 키보드로 하던 일을 계속한다.**
+A second mouse and keyboard for AI agents on macOS.
 
-vmouse 는 AI 전용 두 번째 마우스와 키보드다(macOS). 이벤트를 창 하나에만 보내서 내 커서는 제자리에 있고, 쓰던 창도 앞에 그대로 남는다. Claude Code 같은 MCP 클라이언트에 붙여 쓴다.
+The agent clicks and types inside one window. Your cursor stays where it is, and the app you're using stays in front.
 
-<p align="center"><img src="docs/calc.gif" width="255" alt="뒤에 있는 계산기에서 파란 AI 커서가 1, 2, 8, ×, 2, 4, = 를 차례로 누르는 장면"></p>
+<p align="center"><img src="docs/calc.gif" width="300" alt="A blue agent cursor pressing 1, 2, 8, ×, 2, 4, = in a background Calculator window"></p>
 
-뒤에 있는 계산기에서 AI 가 128 × 24 를 누르는 실제 화면이다. 파란 화살표가 AI 커서이고, 이 화면을 찍는 동안 내 커서와 맨 앞 창은 다른 곳에 그대로 있었다. 버튼은 좌표가 아니라 접근성이 알려 주는 이름(`"곱하기"`, `"등호"`)으로 찾아 누른다.
+That's Calculator in the background, driven through vmouse. The blue arrow is the agent. My own cursor and front app didn't move while this was recorded.
 
-## 기존 AI 마우스와 무엇이 다른가
+## Why
 
-지금 AI 에게 마우스를 쥐여 주는 방법은 크게 세 가지다. 화면 전체를 찍어 보고 진짜 커서를 움직이는 방식, 브라우저 안에서만 움직이는 확장과 자동화 도구, 따로 띄운 가상 맥이나 클라우드 브라우저에서 일하는 방식이다. vmouse 는 내 맥의 진짜 앱을 쓰되 내 입력과 섞이지 않게 하는 쪽을 골랐다.
+Most computer-use setups move your real pointer, so you wait while the agent works. Browser agents leave you alone but can't reach desktop apps. A VM is safe, but your apps and logins aren't in it.
 
-| | 화면을 찍고 진짜 커서로 누르기 | 브라우저 확장·자동화 | 가상 맥·클라우드 브라우저 | vmouse |
-|---|---|---|---|---|
-| AI 가 일하는 동안 내가 마우스·키보드를 쓰나 | 못 쓴다. 커서를 AI 가 가져간다 | 쓴다 | 쓴다 | 쓴다 |
-| 데스크톱 앱(메신저, 계산기, 설정 창) | 된다 | 안 된다 | 그 가상 맥 안의 앱만 | 된다 |
-| 내 로그인, 파일, 설정 | 그대로 | 그 브라우저 것만 | 없다. 새로 로그인해야 한다 | 그대로 |
-| 누를 곳을 찾는 법 | 매번 화면 캡처를 보고 좌표로 | 웹 문서 구조 | 캡처나 웹 문서 구조 | 접근성 이름. 이름이 부실한 창만 캡처와 좌표 |
-| 마우스 올리기(호버) | 된다 | 된다 | 된다 | 안 된다 |
+vmouse works in your own apps, with your logins, while you keep using the Mac.
 
-그래서 이럴 때 쓴다.
+- It finds buttons by name from the accessibility tree instead of guessing from screenshots. Screenshots are the fallback for apps that don't expose names.
+- One call can carry a whole sequence. Seven Calculator clicks take 0.7 s.
+- Send, Pay, Delete, Sign in and similar buttons pop a yes/no bubble next to the cursor. Only a click from you counts as yes.
+- If an app jumps to the front, vmouse puts yours back, and keys you typed in between still land in your window.
 
-- 로그인해 둔 내 앱과 사이트로 일을 시키면서, 나는 옆 창에서 다른 일을 할 때. AI 가 누르는 순간에 친 글자도 쥐어 두었다가 내 창에 넣는다([포커스를 뺏지 않게](#포커스를-뺏지-않게)).
-- 웹과 데스크톱 앱을 오가는 일. 같은 도구로 크롬 양식도 채우고 계산기와 메뉴 막대도 누른다.
-- 보내기, 결제, 삭제를 AI 혼자 누르면 곤란할 때. 커서 옆에서 묻고, 사람이 직접 누른 수락만 받는다([허락 받기](#허락-받기)).
-- 같은 일을 자주 시킬 때. 한 번 성공한 일을 저장해 두면 AI 없이 다시 한다([저장해 두고 다시 하기](#저장해-두고-다시-하기)).
+<p align="center"><img src="docs/mail.gif" width="433" alt="The agent fills a mail form in a background Chrome window and stops at Send to ask"></p>
 
-이럴 때는 다른 도구가 낫다.
+Filling a form in a background Chrome window. It stops at Send and asks first.
 
-- 웹만 다룬다면 브라우저 도구가 더 단순하다.
-- 내 맥을 절대 건드리면 안 되는 시험이라면 가상 맥이 안전하다.
-- 호버가 필요한 화면, 하드웨어 마우스를 직접 읽는 게임, 접근성 이름이 거의 없는 앱. 마지막 경우는 vmouse 도 캡처와 좌표로 누르므로 다른 방식보다 나을 게 없다.
-- macOS 의 비공개 함수(SkyLight)를 쓰므로 macOS 업데이트 뒤 깨질 수 있다. 업데이트하면 [확인](#확인)의 시험부터 돌린다.
+Use something else if you only need the web (a browser agent is simpler) or can't risk touching your Mac at all (use a VM).
 
-## 실제 화면
+## Install
 
-### 웹 양식을 채우고 보내기 전에 묻는다
+1. Download `vmouse.dmg` from [Releases](https://github.com/jikwon-labs/vmouse/releases/latest), drag `vmouse.app` to Applications and open it once.
+2. Register it with Claude Code:
 
-뒤에 있는 크롬 창에서 받는 사람, 제목, 팀(선택 상자), 본문, 체크박스를 이름으로 찾아 채운다. 마지막 "보내기"는 위험한 버튼이라 누르지 않고 커서 옆에서 묻는다. 이 녹화에서는 수락하지 않았고 메일은 나가지 않았다.
-
-<p align="center"><img src="docs/mail.gif" width="473" alt="크롬의 메일 쓰기 화면에서 AI 커서가 칸을 채우고 보내기 앞에서 '보내기 누를까요?' 말풍선을 띄운 장면"></p>
-
-### 끌기와 스크롤
-
-슬라이더를 끌고, 목록을 내렸다 올린다. AI 커서에 지금 하는 동작(드래그, 스크롤)이 함께 표시된다.
-
-<p align="center"><img src="docs/board.gif" width="340" alt="할 일 목록 화면에서 AI 커서가 글자 크기 슬라이더를 오른쪽으로 끌고 목록을 스크롤하는 장면"></p>
-
-캡처는 모두 이 레포의 `vmouse` 를 MCP 로 띄워 시킨 그대로다. 대상 창과 AI 커서만 찍어서 다른 창과 내 커서는 나오지 않는다.
-
-## 설치
-
-[릴리스](https://github.com/jikwon-labs/vmouse/releases/latest)에서 `vmouse.dmg` 를 받아 열고, `vmouse.app` 을 옆에 있는 Applications 폴더로 끌어 옮긴 뒤 응용 프로그램 폴더에서 한 번 연다. AI 에 등록하는 명령과 권한 상태가 나온다. Apple Silicon, macOS 14.2 이상에서 열린다(확인한 것은 macOS 27.2).
-
-## 쓰는 법
-
-소스로 만들어 쓰려면 아래를 따른다.
-
-```bash
-./build.sh                                  # 만들기
-./vmouse windows Safari                     # 창 번호 찾기
-./vmouse read 1234                          # 접근성으로 요소 이름과 위치 읽기. 뒤에 글자를 붙이면 찾기
-./vmouse shot 1234 /tmp/a.png               # 그 창만 찍기(이미지 1픽셀 = 좌표 1)
-./vmouse click 1234 100 80 --button right   # 우클릭. --count 2 는 더블클릭, --mods cmd+shift
-./vmouse drag 1234 30 110 200 110
-./vmouse scroll 1234 250 200 0 -300         # 음수 = 아래로
-claude mcp add --scope user vmouse -- "$PWD/vmouse" mcp   # Claude Code 에 등록
-```
-
-## 무엇을 보고 누르나
-
-1. 먼저 접근성으로 읽는다(`read`). 데스크톱 앱의 버튼과 웹 문서 안의 요소가 번호, 이름, 위치로 나온다. AI 는 번호로 누른다. 위 계산기를 읽으면 이렇게 나온다.
-
-   ```
-   $ ./vmouse read 132497
-   window 132497 계산기 "계산기" 230x408
-   [1] StaticText "필드 편집" value="56" at 201,107
-   [2] Button "삭제" at 34,157
-   [3] Button "모두 지우기" at 88,157
-   [4] Button "퍼센트" at 142,157
-   [5] Button "나누기" at 196,157
-   [6] Button "7" at 34,211
-   ...
-   [21] Button "등호" at 196,373
+   ```bash
+   claude mcp add --scope user vmouse -- /Applications/vmouse.app/Contents/MacOS/vmouse mcp
    ```
 
-   웹 문서도 같다. 위 메일 화면은 `[194] web TextField "받는 사람" #to at 320,214`, `[198] web PopUpButton "팀" value="개발"`, `[203] web Button "보내기" at 561,582` 처럼 나온다.
-2. 읽을 내용이 없거나 이름 없는 버튼이 절반을 넘으면 "접근성 부실"로 보고 그 창의 화면 캡처를 함께 준다. 이때는 좌표로 누른다. 큰 창은 모델이 알아서 줄여 보지 않게 미리 줄여서 주고, 몇 배인지 함께 알려 준다.
-3. 어느 쪽이든 실제로 누르는 것은 마우스 이벤트다. 번호로 누르기 직전에 이름과 위치를 다시 확인하고, 바뀌었으면 누르지 않는다. 웹에서는 배너나 모달이 그 자리를 덮고 있는지도 보고, 덮였으면 누르지 않고 무엇이 덮었는지 알린다.
-4. 뒤에 있는 앱의 시트와 경고 창은 마우스 이벤트를 받지 않는다. 이때와, 모양을 새로 그리느라 진짜 칸을 숨긴 웹 체크박스는 접근성의 누르기로 누른다. 허락을 묻는 것은 똑같다.
+3. Turn on Accessibility and Screen Recording for the app that runs it: your terminal, or `vmouse` itself if you use the Claude desktop app. `vmouse doctor` shows what's missing.
 
-아주 긴 웹 페이지는 화면에 보이는 것만 읽고, 이름으로 찾을 때는 브라우저의 찾기 기능을 쓴다. 2천 줄 표의 버튼도 1~2초면 누른다.
+Apple Silicon, macOS 14.2 or later. Then try: "use vmouse to add 7 and 8 in Calculator".
 
-웹은 Chromium 과 Electron 을 따로 깨운다. Electron 에는 `AXManualAccessibility` 를 켜고 끝나면 되돌린다.
+## Other things it does
 
-## 여러 동작을 한 번에
+- Save a task that worked ("save that as invoice download") and replay it without the agent: `vmouse run "invoice download"`.
+- Per-app rules: `vmouse rules Slack ask` (or `look`, `block`, `default`). Making a rule stricter is instant. Loosening one asks you.
+- A log of what it clicked and what you allowed: `vmouse log`, `vmouse log 7 Slack`. Typed text isn't stored, only its length.
 
-`steps` 는 누르기, 입력, 키, 스크롤, 끌기, 기다리기를 순서대로 한 번에 받는다. AI 가 동작마다 다시 생각하지 않아 빠르다. 위 계산기의 버튼 7개를 `steps` 한 번으로 보내면 0.7초에 끝났다(맨 위 GIF 는 눈으로 따라가게 하려고 한 번씩 나눠 눌렀다). 위 계산기의 버튼 7개를 한 번의 `steps` 로 보내면 0.7초에 끝났다(맨 위 GIF 는 보이게 하려고 한 번씩 나눠 눌렀다).
+<p align="center"><img src="docs/board.gif" width="345" alt="The agent drags a slider and scrolls a list"></p>
 
-- 창 번호 대신 `app` 에 앱 이름(예: 계산기)을 주면 맨 앞 창을 찾는다. 꺼져 있으면 사용자의 화면은 그대로 두고 뒤에서 연다.
-- 번호 대신 `find` 로 이름을 주고, 버튼을 잇달아 누를 때는 `names` 에 이름을 순서대로 준다. 같은 이름이 여럿이면 누르지 않고 알려 준다.
-- 줄마다 같은 이름의 버튼이 있으면 `near` 에 그 줄의 글자를 준다(예: 양말 줄의 "수정").
-- 없는 이름은 웹에서는 3초, 데스크톱 앱에서는 0.3초(첫 동작)나 1.5초만 기다리고, 지금 화면을 함께 돌려준다.
-- `wait` 는 글자가 나타날 때까지, `gone` 을 함께 주면 사라질 때까지(예: "저장 중") 기다린다.
-- 끌기도 이름으로 한다(`from`, `to`). 스크롤은 자리를 안 주면 창 한가운데에서 한다.
-- 마지막 동작 뒤에 화면을 돌려줄 때는 바뀌어서 멎을 때까지 기다린다(바뀌지 않으면 1초까지).
-- 앞 동작이 펼친 메뉴의 항목도 이름으로 고른다. `read` 는 앱의 단축키도 함께 알려 준다.
-- 화면 맨 위 메뉴 막대의 항목은 `menu` 에 이름을 순서대로 준다(예: `["보기", "기록 보기"]`). 뒤에 있는 앱의 메뉴는 화면에 없어서 마우스 대신 접근성으로 실행한다.
-- 여러 AI 가 같은 앱을 쓰면 한 번에 하나씩 차례로 하고, 방금 다른 AI 가 썼으면 알려 준다. 30초 넘게 기다리면 그만둔다.
-- 사용자가 그 앱에서 타이핑 중이면 멈출 때까지 최대 6초 기다렸다 누른다. 계속 치면 누르지 않는다.
-- 모르는 값이나 틀린 모양의 값이 있으면 아무것도 하지 않고 무엇이 틀렸는지 알려 준다.
-- 한 동작이 실패하면 거기서 멈추고 어디까지 했는지 알려 준다.
-- 보내기, 삭제 같은 버튼은 여러 동작 중간에 있어도 그때 묻는다. 거절하면 뒤 동작도 하지 않는다.
+## Limits
 
-## 포커스를 뺏지 않게
+- No hover. Background apps ignore it.
+- It uses private macOS APIs (SkyLight), so a macOS update can break it.
+- If you and the agent work in the same window, you share the text caret.
+- Apps with almost no accessibility info fall back to screenshots and coordinates, like any other tool.
+- Games that read the mouse hardware directly may not respond (untested).
 
-맥은 뒤에 있는 앱이 메뉴(우클릭 메뉴, 팝업 버튼, 웹의 `<select>`)를 펼치면 맨 앞 앱은 그대로 둔 채 키보드만 그 메뉴로 넘긴다. 펼쳐져 있는 동안 사용자가 치는 글자가 사라지므로 이렇게 한다.
-
-- 사용자가 글자를 치고 있으면 메뉴를 펼치지 않고, 손이 멈춘 지 1.5초가 지날 때까지 기다린다(최대 20초).
-- 펼치기와 고르기는 한 번에 하고, 펼친 채로 답하지 않는다. 허락을 묻는 동안에도 닫아 둔다.
-- 펼친 사이 사용자가 치기 시작하면 키보드를 곧바로 돌려준다. 키보드를 잠깐 가져왔다가 놓으면(`Sky.returnKeys`) 그 메뉴가 닫힌다.
-- 동작하는 동안과 그 뒤 5초(앱을 열 때는 다 켜진 뒤 12초, 길어도 90초) 동안, 사용자가 옮기지 않았는데 맨 앞 앱이 바뀌면 쓰던 창으로 되돌린다. 대상 앱만이 아니라 그 동작으로 튀어나온 다른 앱도 되돌린다.
-- 되돌리는 사이에 친 글자는 맥에 넘기지 않고 쥐고 있다가, 돌아온 뒤 친 순서대로 넣는다(`src/Shield.swift`). AI 가 누르는 순간에도 잠깐(0.1초까지) 쥔다. 쥔 글자는 저장하지도 기록하지도 않는다.
-- 사용자와 같은 앱의 다른 창에서 일하면, 한 요청이 끝날 때나 사용자가 치기 시작할 때 사용자가 쓰던 창으로 키보드를 돌려준다. AI 가 글을 넣던 중이면 거기서 멈추고, 보낸 글자가 다 들어간 뒤에 돌려주어 두 글이 섞이지 않게 한다.
-- 직접 누르기, ⌘Tab, 앱을 여는 단축키, 독과 Spotlight, 데스크탑 옮기기로 사용자가 옮긴 것은 그대로 둔다. 암호나 허락을 묻는 맥의 창도 그대로 둔다.
-
-가상 맥에서 초당 약 15자씩 치며 잰 결과, 앱이 곧바로 또는 1.5초 뒤에 앞으로 나올 때, 다른 앱이 튀어나올 때, 꺼진 앱을 열 때, 메뉴를 펼친 사이, 같은 앱의 다른 창에서 일할 때 거의 사라지지 않았다(`test/steal.py`). 다만 앱이 뒤늦게 스스로 앞으로 나오기를 480번 되풀이하자 모두 22자가 사라졌다. 스무 번에 한 글자꼴이다. 그래서 보장하지 못하는 것이 있다.
-
-- 사용자와 같은 창에서 일하면 글자 커서를 함께 쓴다. 치고 있는 동안에는 누르지 않지만, 동작 뒤에는 커서가 AI 가 누른 칸에 남는다.
-- 감시가 끝난 뒤에(동작하고 5초 넘게 지나) 튀어나온 앱은 되돌리지 않는다. 명령줄의 `click` 같은 것은 동작 직후까지만 지킨다.
-- 뒤늦게 앱이 앞으로 나오는 바로 그 순간(수 ms)에 친 글자는 사라질 수 있다(위의 22자). 그래서 `test/steal.py` 도 가끔 한 글자 차이로 실패한다. 비밀번호 칸에 치는 글자는 맥이 다른 프로그램에 보여 주지 않으므로 쥐어 둘 수 없다.
-- 앱이 앞으로 나왔다 돌아가는 동안 화면이 잠깐 깜빡일 수 있다.
-- 동작 뒤 5초 안에 다른 프로그램이 스스로 띄운 앱도 뒤로 돌아간다.
-
-`python3 test/focus.py "2026-12-17 11:42:15"` 는 그 시각부터 어느 앱이 키보드와 맨 앞자리를 가져갔는지 맥의 기록에서 찾는다.
-
-## 저장해 두고 다시 하기
-
-AI 가 한 번 성공한 일에 이름을 붙여 두면 다음부터는 AI 가 다시 궁리하지 않는다. AI 에게 "방금 한 일을 송장 내려받기로 저장해 줘"라고 하면 된다(`routine`).
+## Build
 
 ```bash
-./vmouse run                              # 저장한 작업 보기
-./vmouse run "송장 내려받기"                # AI 없이 다시 하기
-./vmouse run "상품 찾기" 검색어=양말         # 매번 다른 값을 넣는 작업
+./build.sh            # builds ./vmouse
+test/all.sh           # build plus tests that don't touch the screen
+test/all.sh screen    # full screen tests, VM only
+scripts/release.sh 0.9.0
 ```
 
-- 번호와 좌표는 다음에 달라지므로 버튼 이름으로만 저장한다. 이름이 겹치면 그 줄에만 있는 글자를 함께 저장하고, 구분할 글자가 없으면 저장하지 않는다. 끌기와 좌표로 누른 일은 저장하지 않는다.
-- 보내기, 결제 같은 버튼은 다시 할 때도 매번 묻는다. 명령줄에서 해도 같다.
-- 화면이 달라 버튼을 못 찾으면 멈추고 어디까지 했는지 알려 준다. 브라우저는 저장할 때와 같은 사이트가 맨 앞 창에 있어야 시작한다.
-- 저장할 때 `expect` 로 끝나면 보여야 할 글자를 정하면, 그 글자가 나와야 끝난 것으로 본다.
-- 입력한 글이 작업 파일에 그대로 저장된다. 비밀번호 칸에는 애초에 입력하지 않는다.
-
-## 앱마다 다른 규칙
-
-```bash
-./vmouse rules                  # 규칙 보기
-./vmouse rules 카카오톡 묻기      # 묻기, 보기만, 금지, 기본
-```
-
-- 묻기: 누르거나 입력할 때마다 먼저 묻는다(`steps` 는 한 번). 읽기와 스크롤은 묻지 않는다.
-- 보기만: 읽고 찍고 스크롤만 한다. 금지: 읽지도 찍지도 열지도 않고 창 제목도 알려 주지 않는다.
-- 기본보다 엄격하게만 정할 수 있다. 엄격하게는 바로 바뀌고, 풀 때는 화면에서 허락을 눌러야 한다.
-- 앱 단위다. 브라우저 안의 사이트마다 따로 정할 수는 없다.
-- vmouse 안에서만 지켜진다. 셸을 쓸 수 있는 AI 는 규칙 파일을 직접 고치거나 다른 방법으로 앱을 조작할 수 있다.
-
-## 한 일 기록
-
-`./vmouse log`(오늘), `./vmouse log 7 카카오톡`(7일, 앱 하나). AI 에게 물어봐도 된다(`history`).
-
-- 시각, 어느 AI 인지, 앱, 누른 이름, 허락과 거절을 남긴다. 입력한 글은 글자 수만, 창 제목은 남기지 않는다. 읽거나 찍은 것은 남기지 않는다.
-- "했다"는 신호를 보냈다는 뜻이다. 앱이 받아들였는지까지 보장하지 않는다.
-
-규칙, 기록, 저장한 작업은 이 맥의 `~/Library/Application Support/vmouse` 에만 있고 나만 읽을 수 있다. 기록은 30일 뒤 지운다.
-
-## 글자 입력
-
-`type` 은 글자를, `key` 는 Enter, Tab, 단축키를 그 창에만 보낸다. 한글 자판이 켜져 있어도 완성된 글자로 들어간다.
-
-- 줄바꿈은 ⇧Enter 로 보낸다. 채팅 앱에서 Enter 는 전송이기 때문이다. 한 줄짜리 칸에 줄바꿈이 든 글을 넣을 때는 제출될 수 있어 먼저 묻는다.
-- 단축키는 지금 켜진 자판에 맞춰 누른다(프랑스어, 독일어, Dvorak 등).
-- 맥의 파일 열기와 저장 창에서는 ⌘⇧G 를 누르고 경로를 넣어 고를 수 있다.
-- 넣은 글과 칸에 나타난 글이 다르면 알려 준다.
-- 비밀번호 칸과 터미널 앱에는 입력하지 않는다. 글자가 보이는 칸이어도 이름이 비밀번호, 카드 번호, 인증 번호면 입력하지 않는다.
-- 사용자가 같은 앱에서 타이핑 중이거나 글자 커서가 다른 칸으로 옮겨가면 멈춘다.
-- 전송될 수 있는 Enter, 삭제 키, 앱 종료, 이름이 위험한 메뉴의 단축키는 먼저 묻는다. 복사와 잘라내기(⌘C, ⌘X)도 사용자가 복사해 둔 것을 덮으므로 묻는다.
-
-## 허락 받기
-
-보내기, 결제, 삭제, 로그인, 게시, 나가기, 구독하기, 동의 같은 이름의 버튼을 누르거나(키보드로 눌러도 같다), 휴지통 같은 곳에 끌어다 놓거나, AI 가 `ask` 를 주면 커서 옆에 질문과 체크(수락), 엑스(거절)가 뜬다. 소리로도 알리고 30초마다 다시 알린다.
-
-<p align="center"><img src="docs/ask.png" width="510" alt="보내기 버튼 위의 AI 커서 옆에 '보내기 누를까요?' 말풍선과 수락, 거절 버튼이 뜬 화면"></p>
-
-- 수락해야만 누른다. 거절, 2분 무응답, 요청 취소는 모두 누르지 않는다.
-- 뜬 지 0.5초 안의 클릭은 우연히 눌린 것으로 보고 무시한다.
-- 사람이 직접 누른 클릭만 받는다. 프로그램이 만든 클릭과 접근성 "누르기"로는 수락할 수 없다.
-- 버튼 이름은 `src/Access.swift` 의 `Risk` 에 있다. 한국어와 영어가 자세하고, 일본어, 중국어, 독일어, 프랑스어, 스페인어, 포르투갈어, 이탈리아어, 러시아어는 흔한 말만 있다.
-- 웹 버튼은 접근성 이름과 화면에 적힌 글자를 둘 다 본다. 둘이 다르면 위험한 쪽으로 묻는다. 이름을 알 수 없는 버튼(그림으로만 된 화면)은 AI 가 `ask` 를 줘야 묻는다.
-- 기다리는 동안 AI 프로그램에 10초마다 진행 알림을 보내, 멈춘 줄 알고 끊지 않게 한다.
-- AI 쪽 연결이 끊기면 줄 서 있던 동작도 하지 않는다.
-- 명령줄에서는 이런 버튼을 누르지 않는다.
-- 펼친 메뉴의 항목을 묻게 되면 메뉴를 닫고 물은 뒤, 수락하면 다시 펼쳐 고른다.
-
-## 어사이드에서 쓰기
-
-`aside/README.md` 를 본다.
-
-AI 커서는 MCP 로 쓸 때만 보인다. 마지막 동작 뒤 3초쯤 지나면 사라진다.
-실행하는 앱(터미널, Orca 등)에 손쉬운 사용과 화면 기록 권한이 있어야 한다.
-
-## 안 되는 것
-
-- 마우스를 올리기만 하는 호버(뒤에 있는 앱은 반응하지 않는다)
-- 하드웨어 마우스를 직접 읽는 게임류는 안 될 수 있다(시험하지 않음)
-- 최소화한 창을 최소화한 채로 쓰기. 앱 이름으로 부르면 포커스를 주지 않고 다시 펼친 뒤 펼쳤다고 알린다. 숨긴 앱도 같다
-- 시트와 경고 창에서는 왼쪽 버튼으로 한 번 누르기만 된다
-- 줄이 3천 개쯤 되는 데스크톱 목록에서 안 보이는 줄을 이름으로 찾으면 5초 넘게 걸린다
-- 크롬 계열 창은 한동안 쓰지 않다가 처음 누를 때 0.6초쯤 더 걸린다. 창을 깨우는 클릭이 늦게 처리되면서 펼친 목록을 닫는 것을 피하려는 것이다
-- 끄는 동안 웹페이지는 "누른 버튼 없음"으로 받는다. 이 값을 보는 페이지에서는 끌기가 안 된다. 웹 슬라이더는 끝 지점을 눌러 옮긴다
-- 브라우저는 웹 슬라이더의 새 값을 한 박자 늦게 알려 준다. 캡처로 확인한다
-- 웹 체크박스와 라디오가 켜졌는지 읽으려면 브라우저의 전체 접근성 모드가 필요하다. 그런 칸이 보일 때만 켜고(처음 한 번 약 2초) 1분 동안 읽지 않으면 끈다. 켜진 동안 창 관리 앱의 창 이동이 어색할 수 있다
-- 웹 드래그앤드롭을 놓으면 대상 앱이 잠깐 앞으로 나온다. 곧바로 원래 창으로 되돌린다
-- 비공개 시스템 함수(SkyLight)를 쓰므로 macOS 업데이트로 깨질 수 있다
-
-## 확인
-
-`test/all.sh` 는 빌드하고 화면을 건드리지 않는 시험만 한다. `test/all.sh screen` 은 판정이 있는 시험을 모두 하고 결과를 모아 보여 준다. 창이 뜨고 실제 키 입력도 보내므로 가상 맥에서만 돌아간다(쓰고 있는 맥에서는 멈춘다). macOS 를 업데이트한 뒤에도 이것으로 확인한다. GitHub 에 올리면 `.github/workflows/test.yml` 이 빌드와 화면을 건드리지 않는 시험을 한다. 하나씩 하려면 아래를 쓴다.
-
-`./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더), `python3 test/steps.py`(계산기와 어사이드에서 여러 동작을 한 번에), `python3 test/keys.py`(웹 버튼 20개를 잇달아 20번), `python3 test/first.py`(크롬 창이 비활성이 된 뒤의 첫 클릭), `python3 test/safety.py`(허락 범위, 터미널 막기, 여러 AI, 메뉴 막대, 목록 찾기, 확대 캡처), `python3 test/keep.py`(저장한 작업, 앱 규칙, 기록), `python3 test/drop.py`(드롭다운, 이름이 같은 버튼), `python3 test/dialogs.py`(시트, 경고 창, 저장 창, 가려진 위험한 버튼, 긴 목록, 숨긴 앱), `python3 test/hard.py`(덮인 웹 버튼, 모달, 늦게 바뀌는 화면, 아주 긴 페이지), `python3 test/extra.py`(묻지 않던 이름과 Enter, 최소화한 창, 늦게 켜지는 앱, 자판, 파일 창, 긴 표, 취소), `python3 test/typing.py`(치는 동안 사라지는 글자 세기, 가상 맥 전용), `python3 test/steal.py`(포커스를 뺏는 경우를 되풀이해 세기, 가상 맥 전용). 시험은 실제 규칙과 기록 대신 `out/` 의 폴더를 쓴다.
-`out/vmouse-testing` 은 프로그램 클릭으로도 수락되는 시험용이라 실제로 쓰지 않는다.
-앱 아이콘은 `design/vmouse.icns` 이고 `swift scripts/icon.swift` 로 다시 그린다.
-시안은 `design/cursor-options.html`(커서), `design/approve-options.html`(수락/거절, B 로 정함).
-
-이벤트 구성은 [trycua/cua](https://github.com/trycua/cua)(MIT)의 cua-driver 를 참고했다.
-
-## 권한
-
-맥은 vmouse 를 실행한 앱이나 vmouse 자신에게 "손쉬운 사용"(macOS 27.0~27.2 는 "기기 제어 및 데이터 접근")과 "화면 기록" 권한을 묻는다. 터미널이나 어사이드에서 쓰면 그 앱의 권한을 쓰고, Claude 데스크톱 앱에서 쓰면 목록의 `vmouse` 를 켜야 한다.
-
-- `./vmouse doctor` 는 지금 권한이 있는지 알려 주고, `./vmouse doctor --ask` 는 없는 권한의 맥 창을 띄운다.
-- 목록에 켜져 있는데도 없다고 나오면 서명이 바뀌기 전의 옛 항목이다. `−` 로 빼고 다시 켠다.
-- `build.sh` 는 Apple Development 인증서가 있으면 그것으로 서명해, 다시 빌드해도 권한이 유지된다. 없으면 임시 서명이라 빌드할 때마다 다시 켜야 한다.
-
-## 새 버전 알림
-
-AI 가 vmouse 를 켜면 하루에 한 번 GitHub 의 최신 릴리스를 본다. 지금보다 높으면 AI 가 하던 일을 끝낸 뒤 한 문장으로 알린다. 같은 버전은 일주일에 한 번만 알리고, 스스로 받거나 설치하지 않는다. 보내는 것은 vmouse 의 버전뿐이다.
-
-- `./vmouse version` 은 지금 버전, `./vmouse update` 는 바로 확인, `./vmouse update off` 는 끄기, `on` 은 다시 켜기.
-- 저장소가 비공개인 동안에는 볼 수 있는 계정으로 `gh` 에 로그인한 맥에서만 확인된다.
-- 업데이트는 `vmouse.app` 을 새것으로 바꾸고 AI 세션을 새로 열면 된다. 규칙, 기록, 저장한 작업은 그대로 남는다.
-
-## 배포
-
-`scripts/release.sh 0.9.0` 이 버전 올리기, 시험, 서명과 애플 공증, 커밋과 태그, push, GitHub 릴리스까지 한다. 올리기 전에 한 번 묻는다. `DRY_RUN=1` 을 붙이면 공증받은 `out/release/vmouse.dmg` 까지만 만들고 올리지 않는다. 화면 시험은 먼저 가상 맥에서 `test/all.sh screen` 으로 한다. 버전은 `src/Update.swift` 한 곳에만 있다.
-
-Developer ID 인증서와 공증 계정(키체인의 `symboard-notary`)이 있어야 한다.
-
-## 라이선스
-
-MIT. 누구나 쓰고, 고치고, 나눠 줄 수 있다. 저작권 표시와 라이선스 글만 함께 남기면 된다. 자세한 것은 `LICENSE`.
+Event posting borrows from [trycua/cua](https://github.com/trycua/cua) (MIT). vmouse is MIT licensed.
