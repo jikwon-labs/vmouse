@@ -11,7 +11,8 @@ ID="${SIGN_IDENTITY:-Developer ID Application: jikwon seo (K6599UJ4KM)}"
 IDENTITIES="$(security find-identity -v -p codesigning)"; grep -qF "$ID" <<<"$IDENTITIES" || { echo "인증서가 없다: $ID" >&2; exit 1; }
 
 OUT=out/release; APP=$OUT/vmouse.app; ZIP=$OUT/vmouse.zip
-rm -rf "$OUT"; mkdir -p "$APP/Contents/MacOS"
+rm -rf "$OUT"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp design/vmouse.icns "$APP/Contents/Resources/"   # 모양은 scripts/icon.swift 로 바꾼다
 swiftc -swift-version 5 -O -target "arm64-apple-macos$MINOS" src/*.swift -o "$APP/Contents/MacOS/vmouse"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -22,6 +23,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>vmouse</string>
   <key>CFBundleIdentifier</key><string>local.vmouse.app</string>
   <key>CFBundleExecutable</key><string>vmouse</string>
+  <key>CFBundleIconFile</key><string>vmouse</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$(git rev-list --count HEAD)</string>

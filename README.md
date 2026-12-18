@@ -153,6 +153,7 @@ AI 커서는 MCP 로 쓸 때만 보인다. 마지막 동작 뒤 3초쯤 지나�
 
 `./build.sh test` 뒤에 `test/run.sh`(일반 앱), `TITLE=88 test/chrome.sh`(Chromium), `python3 test/mcp.py`(MCP), `python3 test/ghost.py`(커서 모양 촬영), `python3 test/approve.py`(번호로 누르기, 허락), `python3 test/web.py`(웹 요소), `python3 test/menu.py 10`(메뉴 반복), `python3 test/type.py`(글자와 단축키), `python3 test/save.py`(실제 앱에서 저장), `python3 test/form.py`(켜져 있는 어사이드에서 체크박스, 선택 상자, 슬라이더), `python3 test/steps.py`(계산기와 어사이드에서 여러 동작을 한 번에), `python3 test/keys.py`(웹 버튼 20개를 잇달아 20번), `python3 test/first.py`(크롬 창이 비활성이 된 뒤의 첫 클릭), `python3 test/safety.py`(허락 범위, 터미널 막기, 여러 AI, 메뉴 막대, 목록 찾기, 확대 캡처), `python3 test/keep.py`(저장한 작업, 앱 규칙, 기록), `python3 test/drop.py`(드롭다운, 이름이 같은 버튼), `python3 test/dialogs.py`(시트, 경고 창, 저장 창, 가려진 위험한 버튼, 긴 목록, 숨긴 앱), `python3 test/hard.py`(덮인 웹 버튼, 모달, 늦게 바뀌는 화면, 아주 긴 페이지), `python3 test/typing.py`(치는 동안 사라지는 글자 세기, 가상 맥 전용), `python3 test/steal.py`(포커스를 뺏는 경우를 되풀이해 세기, 가상 맥 전용). 시험은 실제 규칙과 기록 대신 `out/` 의 폴더를 쓴다.
 `out/vmouse-testing` 은 프로그램 클릭으로도 수락되는 시험용이라 실제로 쓰지 않는다.
+앱 아이콘은 `design/vmouse.icns` 이고 `swift scripts/icon.swift` 로 다시 그린다.
 시안은 `design/cursor-options.html`(커서), `design/approve-options.html`(수락/거절, B 로 정함).
 
 이벤트 구성은 [trycua/cua](https://github.com/trycua/cua)(MIT)의 cua-driver 를 참고했다.
