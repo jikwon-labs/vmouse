@@ -37,33 +37,39 @@ do {
     let button = Button(rawValue: opt("button") ?? "left") ?? .left
     let count = Int(opt("count") ?? "1") ?? 1
     let noPrimer = flag("no-primer")
-    func n(_ i: Int) throws -> Double { guard i < a.count, let v = Double(a[i]) else { throw VMError("숫자 인자가 부족합니다") }; return v }
-    func m() throws -> VMouse { try VMouse(UInt32(try n(0))) }
+    guard cmd == "help" || cmd == "--help" || cmd == "-h" || ["windows", "read", "shot", "move", "click", "drag", "scroll", "release"].contains(cmd) else { throw VMError("\"\(cmd)\" 라는 명령은 없습니다. vmouse help 로 쓸 수 있는 명령을 볼 수 있습니다") }
+    func n(_ i: Int) throws -> Double {
+        guard i < a.count else { throw VMError(i == 0 ? "창 번호가 필요합니다. vmouse windows 로 찾으세요" : "\(cmd) 에는 숫자가 더 필요합니다. vmouse help 를 보세요") }
+        guard let v = Double(a[i]), v.isFinite, abs(v) <= Double(UInt32.max) else { throw VMError("\"\(a[i])\" 은 쓸 수 있는 숫자가 아닙니다") }; return v
+    }
+    func id() throws -> UInt32 { guard let v = UInt32(exactly: try n(0)) else { throw VMError("\"\(a[0])\" 은 창 번호가 아닙니다. vmouse windows 로 찾으세요") }; return v }
+    func wheel(_ i: Int) throws -> Int32 { Int32(max(-20_000, min(20_000, try n(i)))) }
+    func m() throws -> VMouse { try VMouse(try id()) }
     if !["windows", "help"].contains(cmd), let id = a.first.flatMap({ UInt32($0) }), let w = try? window(id) {
         let l = try Rules.level(w), looks = ["read", "shot", "release"].contains(cmd)
         if l == .block || (l != .normal && !looks) { throw VMError("\(w.app) 은 규칙이 '\(l.ko)'라서 명령줄에서 하지 않습니다") }
     }
-    let guardFront = ["windows", "read", "shot", "help"].contains(cmd) ? nil : try { let w = try window(UInt32(try n(0))); return FrontGuard(target: w.pid, window: w.id) }()
+    let guardFront = ["windows", "read", "shot", "help", "--help", "-h"].contains(cmd) ? nil : try { let w = try window(try id()); return FrontGuard(target: w.pid, window: w.id) }()
     switch cmd {
     case "windows":
-        let d = try JSONSerialization.data(withJSONObject: listWindows(all: flag("all")).filter { a.isEmpty || $0.app.localizedCaseInsensitiveContains(a[0]) }.map(\.json))
+        let d = try JSONSerialization.data(withJSONObject: listWindows(all: flag("all")).filter { a.first?.isEmpty ?? true || $0.app.localizedCaseInsensitiveContains(a[0]) }.map(\.json))
         print(String(data: d, encoding: .utf8)!)
     case "move": try m().move(CGPoint(x: try n(1), y: try n(2)))
     case "read":
-        let w = try window(UInt32(try n(0))), r = Access.read(w)
+        let w = try window(try id()), r = Access.read(w)
         print(Access.describe(r, w, query: a.count > 1 ? a[1] : "", limit: 400)); if let p = r.poor { print("접근성 부실: \(p)") }
         Access.sleepAll()
     case "click":
         let q = CGPoint(x: try n(1), y: try n(2))
-        if button == .left, let s = Access.name(at: q, in: try window(UInt32(try n(0)))), Risk.matches(s) { throw VMError("'\(s)' 은 허락이 필요한 동작이라 명령줄에서는 누르지 않습니다. MCP 로 실행하세요") }
+        if button == .left, let c = Access.control(at: q, in: try window(try id())), let s = Access.danger(c.name, c.role, c.el) { throw VMError("'\(s)' 은 허락이 필요한 동작이라 명령줄에서는 누르지 않습니다. MCP 로 실행하세요") }
         try m().click(CGPoint(x: try n(1), y: try n(2)), button, count: count, mods: mods, primer: !noPrimer)
     case "drag": try m().drag([CGPoint(x: try n(1), y: try n(2)), CGPoint(x: try n(3), y: try n(4))], button, mods: mods, primer: !noPrimer)
-    case "scroll": try m().scroll(CGPoint(x: try n(1), y: try n(2)), dx: Int32(try n(3)), dy: Int32(try n(4)), mods: mods)
-    case "shot": guard a.count > 1 else { throw VMError("파일 경로가 필요합니다") }; try shot(try window(UInt32(try n(0))), to: a[1])
+    case "scroll": try m().scroll(CGPoint(x: try n(1), y: try n(2)), dx: try wheel(3), dy: try wheel(4), mods: mods)
+    case "shot": guard a.count > 1 else { throw VMError("파일 경로가 필요합니다") }; try shot(try window(try id()), to: a[1])
     case "release": try m().release()
     default: print("windows | read W [QUERY] | move|click W X Y | drag W X Y X2 Y2 | scroll W X Y DX DY | release W | shot W FILE | doctor [--ask] | run [NAME [값이름=내용 ...]] | rules [APP [묻기|보기만|금지|기본]] | log [DAYS] [APP] | version | update [on|off] | mcp")
     }
     // 보내자마자 끝나면 마지막 이벤트가 버려진다. 드래그는 놓은 뒤 앱이 앞으로 나올 수 있어 더 기다린다.
     guardFront?.finish(after: cmd == "drag" ? 700 : 150)
     if let g = guardFront, g.restored > 0 { print("front-restored \(g.restored)") }
-} catch { FileHandle.standardError.write("오류: \(error)\n".data(using: .utf8)!); exit(1) }
+} catch { FileHandle.standardError.write("오류: \((error as? VMError)?.ko ?? "\(error)")\n".data(using: .utf8)!); exit(1) }

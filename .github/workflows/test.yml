@@ -1,0 +1,22 @@
+# 빌드하고 화면을 건드리지 않는 시험만 한다. 화면 시험은 권한이 필요해 가상 맥에서 한다.
+name: test
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "test/**", "build.sh", ".github/workflows/**"]
+  pull_request:
+    paths: ["src/**", "test/**", "build.sh", ".github/workflows/**"]
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: test/all.sh
+      - if: failure()
+        run: cat out/all-*.log

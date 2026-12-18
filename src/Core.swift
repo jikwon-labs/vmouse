@@ -3,7 +3,8 @@
 import Cocoa
 import ApplicationServices
 
-struct VMError: Error, CustomStringConvertible { let description: String; init(_ s: String) { description = s } }
+/// ko 는 명령줄에서 사람에게 보일 글. 없으면 AI 에게 주는 영어 글을 그대로 보인다.
+struct VMError: Error, CustomStringConvertible { let description: String; let ko: String; init(_ s: String, ko: String? = nil) { description = s; self.ko = ko ?? s } }
 
 let debug = ProcessInfo.processInfo.environment["VMOUSE_DEBUG"] != nil
 
@@ -68,11 +69,6 @@ enum Sky {
             _ = postRecord(psn, rec)
         }
     }
-    static func psn(window: UInt32) -> [UInt8]? {
-        guard let mainConn, let winOwner, let connPSN else { return nil }
-        var conn: UInt32 = 0, psn = [UInt8](repeating: 0, count: 8)
-        return winOwner(mainConn(), window, &conn) == 0 && connPSN(conn, &psn) == 0 ? psn : nil
-    }
     /// 지금 보고 있는 데스크탑(Space)의 번호.
     static func space() -> UInt64 { guard let mainConn, let activeSpace else { return 0 }; return activeSpace(mainConn()) }
     private static let activeSpace = sym("SLSGetActiveSpace", (@convention(c) (UInt32) -> UInt64).self)
@@ -128,7 +124,10 @@ func listWindows(all: Bool = false, only: UInt32? = nil) -> [Win] {
     }
 }
 func window(_ id: UInt32) throws -> Win {
-    guard let w = listWindows(only: id).first(where: { $0.id == id }) else { throw VMError("창 \(id) 없음") }
+    guard let w = listWindows(only: id).first(where: { $0.id == id }) else {
+        if listWindows(all: true).contains(where: { $0.id == id }) { throw VMError("window \(id) is minimized, hidden or on another desktop, so nothing was done. Give app instead of window_id to bring a minimized or hidden window back without taking the user's focus", ko: "창 \(id) 은 최소화했거나 숨겼거나 다른 데스크탑에 있습니다") }
+        throw VMError("there is no window \(id); it may have been closed. Give app, or call windows", ko: "창 \(id) 이 없습니다. vmouse windows 로 번호를 확인하세요")
+    }
     return w
 }
 
@@ -165,6 +164,14 @@ final class Turn {
         var b = [UInt8](repeating: 0, count: 64); let n = pread(fd, &b, 64, 0), p = n > 0 ? String(decoding: b.prefix(n), as: UTF8.self).split(separator: " ") : []
         if p.count >= 2, let who = Int32(p[0]), let at = Double(p[1]) { shared = who != getpid() && Date().timeIntervalSince1970 - at < 15 }
     }
+    /// 끝난 앱의 잠금 파일을 지운다. 앱을 켤 때마다 번호가 새로 매겨져 그대로 두면 계속 쌓인다.
+    static func sweep() {
+        for n in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where n.hasPrefix("vmouse-") && n.hasSuffix(".lock") {
+            guard let pid = pid_t(n.dropFirst(7).dropLast(5)), kill(pid, 0) != 0, errno == ESRCH else { continue }
+            let f = open(dir + n, O_RDWR | O_CLOEXEC); guard f >= 0 else { continue }
+            if flock(f, LOCK_EX | LOCK_NB) == 0 { unlink(dir + n) }; close(f)
+        }
+    }
     func done() {
         guard fd >= 0 else { return }
         let s = "\(getpid()) \(Date().timeIntervalSince1970) "; ftruncate(fd, 0); _ = s.withCString { pwrite(fd, $0, strlen($0), 0) }
@@ -193,6 +200,16 @@ final class FrontGuard {
         guard let l = lowered, l.pid == top.pid, l.home == top.id, Date().timeIntervalSince(l.at) < 60, let w = listWindows(only: l.mine).first(where: { $0.id == l.mine && $0.onScreen }) else { return top }
         return w
     }
+    /// 지금 켜지는 중인 앱. 다 켜진 뒤에야 앞으로 나오는 앱도 있어, 켜진 뒤 12초가 지날 때까지 감시를 끝내지 않는다. 아무리 늦어도 90초까지만 본다.
+    private static var opening: (id: String, from: Date, ready: Date?)?, openLock = NSLock()
+    static func opens(_ path: String) { let id = Bundle(path: path)?.bundleIdentifier ?? path; openLock.withLock { opening = (id, Date(), nil) } }
+    private static func stillOpening() -> Bool {
+        openLock.withLock {
+            guard var o = opening else { return false }
+            if o.ready == nil, NSWorkspace.shared.runningApplications.contains(where: { ($0.bundleIdentifier == o.id || $0.bundleURL?.path == o.id) && $0.isFinishedLaunching }) { o.ready = Date() }
+            let on = Date().timeIntervalSince(o.from) < 90 && (o.ready.map { Date().timeIntervalSince($0) < 12 } ?? true); opening = on ? o : nil; return on
+        }
+    }
     /// 동작을 마친 뒤 지켜보는 시간. 새 창이나 다른 앱은 몇 초 뒤에 튀어나오기도 한다.
     static let tail = 5.0
 
@@ -208,7 +225,9 @@ final class FrontGuard {
         guard let before else { done.signal(); return }
         if before.pid == target {   // 사용자가 이 앱을 쓰는 중이다. 다른 창이면 일을 마치고 그 창으로 돌려준다
             if let h = old?.home { home = h; since = old!.since } else if let window, let h = Access.focusedWindow(target) ?? Access.focusedWindow(target), h != window { home = h }
-            guard home != nil, home != window else { home = nil; done.signal(); return }
+            if home == window { home = nil }
+            // 사용자와 같은 창이면 이 동작은 지킬 것이 없다. 다만 앞서 연 앱이 아직 켜지는 중이면 그 감시는 이어 간다
+            guard home != nil || (old != nil && Self.stillOpening()) else { done.signal(); return }
         }
         KeyShield.shared.up(self, { [weak self] in self?.astray() ?? false }, { [bell] in bell.signal() })
         alive = true
@@ -319,7 +338,8 @@ final class FrontGuard {
     /// 답을 먼저 돌려주고 감시만 더 한다. ms 는 프로그램이 끝날 때 기다려야 하는 최소 시간이다.
     func finishLater(after ms: Double, watch: Double = FrontGuard.tail) {
         Self.last = self; Self.acted = Date(); soon = Date().addingTimeInterval(ms / 1000); until = max(until, Date().addingTimeInterval(max(watch, ms / 1000))); let me = self
-        DispatchQueue.global().asyncAfter(deadline: .now() + until.timeIntervalSinceNow) { guard me.running, Self.last === me else { return }; me.end() }
+        func later(_ s: Double) { DispatchQueue.global().asyncAfter(deadline: .now() + s) { guard me.running, Self.last === me else { return }; if Self.stillOpening() { later(1) } else { me.end() } } }
+        later(until.timeIntervalSinceNow)
     }
     private func end() { guard home == nil else { return }; running = false; alive = false; bell.signal(); done.wait(); done.signal(); KeyShield.shared.down(self) }
     /// 방금 한 동작이 화면에 나타날 시간을 준다. 읽기와 캡처 앞에서 부른다.
@@ -337,24 +357,24 @@ final class VMouse {
     func screen(_ p: CGPoint) -> CGPoint { CGPoint(x: win.frame.minX + p.x, y: win.frame.minY + p.y) }
 
     init(_ id: UInt32) throws {
-        guard Sky.ready else { throw VMError("이 macOS 에서 필요한 시스템 함수를 찾지 못했습니다") }
+        guard Sky.ready else { throw VMError("vmouse cannot work on this macOS version: system functions it needs are missing. Tell the user to run vmouse doctor or look for an update", ko: "이 macOS 에서 필요한 시스템 함수를 찾지 못했습니다") }
         guard CGPreflightPostEventAccess() else {
             // 맥의 권한 창을 띄우고 목록에 이름을 올린다. 켜는 것은 사용자가 한다
             _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-            throw VMError("손쉬운 사용 권한이 필요합니다. Tell the user to turn on vmouse, or the app that runs it, in System Settings > Privacy & Security > Accessibility (Device Control and Data Access on some macOS versions), then try again")
+            throw VMError("vmouse has no Accessibility permission. Tell the user to turn on vmouse, or the app that runs it, in System Settings > Privacy & Security > Accessibility (Device Control and Data Access on some macOS versions), then try again", ko: "손쉬운 사용 권한이 필요합니다. 시스템 설정 > 개인정보 보호 및 보안에서 vmouse 나 vmouse 를 실행한 앱을 켜세요")
         }
         win = try window(id)
-        guard win.pid != getpid(), win.app != "vmouse" else { throw VMError("vmouse 자신의 창(허락 버튼)은 누를 수 없습니다") }
+        guard win.pid != getpid(), win.app != "vmouse" else { throw VMError("this is vmouse's own window; only the user can press its buttons", ko: "vmouse 자신의 창(허락 버튼)은 누를 수 없습니다") }
     }
     private func sleep(_ ms: Double) { usleep(useconds_t(ms * 1000)) }
     func check(_ p: CGPoint) throws {
         guard p.x >= 0, p.y >= 0, p.x < win.frame.width, p.y < win.frame.height else {
-            throw VMError("좌표 (\(p.x), \(p.y)) 가 창 크기 \(win.frame.width)x\(win.frame.height) 밖입니다") }
+            throw VMError("the point \(Int(max(-99_999, min(99_999, p.x)))),\(Int(max(-99_999, min(99_999, p.y)))) is outside the window, which is \(Int(win.frame.width))x\(Int(win.frame.height)); nothing was done", ko: "좌표 (\(p.x), \(p.y)) 가 창 크기 \(win.frame.width)x\(win.frame.height) 밖입니다") }
     }
     private func post(_ type: CGEventType, _ p: CGPoint, _ b: Button = .left, state: Int64 = 1, phase: Int64 = 3, subtype: Int64 = 0, mods: CGEventFlags = []) throws {
         let off = p.x < 0
         let screen = off ? p : CGPoint(x: win.frame.minX + p.x, y: win.frame.minY + p.y)
-        guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: screen, mouseButton: b.cg) else { throw VMError("이벤트 생성 실패") }
+        guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: screen, mouseButton: b.cg) else { throw VMError("macOS could not create the mouse event; try again", ko: "마우스 이벤트를 만들지 못했습니다") }
         let set = Sky.setInt!
         set(e, 0, phase); set(e, 1, state)
         set(e, 3, type == .mouseMoved ? 0 : Int64(b.cg.rawValue)); set(e, 7, subtype)
@@ -415,25 +435,28 @@ final class VMouse {
         }
         Self.warm = (win.id, Sky.front()?.pid, Date())
     }
-    func drag(_ path: [CGPoint], _ b: Button = .left, ms: Double = 400, mods: CGEventFlags = [], primer: Bool) throws {
-        guard path.count >= 2 else { throw VMError("드래그는 점이 둘 이상 필요합니다") }
+    func drag(_ path: [CGPoint], _ b: Button = .left, ms: Double = 400, mods: CGEventFlags = [], primer: Bool, stop: () -> Bool = { false }) throws {
+        guard path.count >= 2 else { throw VMError("drag needs at least two points", ko: "드래그는 점이 둘 이상 필요합니다") }
         try path.forEach(check); try prepare(path[0], primer: primer)
         try post(b.down, path[0], b, mods: mods); sleep(40)
         let steps = 20
         for (a, z) in zip(path, path.dropFirst()) { for i in 1...steps {
+            // 그만두라고 하면 잡은 자리로 되돌려 놓는다. 그 자리에서 떼면 엉뚱한 곳에 놓인다
+            if stop() { try post(b.drag, path[0], b, mods: mods); sleep(20); try post(b.up, path[0], b, mods: mods); throw VMError("cancelled; the drag was let go where it started") }
             let t = Double(i) / Double(steps)
             try post(b.drag, CGPoint(x: a.x + (z.x - a.x) * t, y: a.y + (z.y - a.y) * t), b, mods: mods)
             sleep(ms / Double(steps * (path.count - 1)))
         } }
         sleep(50); try post(b.up, path.last!, b, mods: mods)
     }
-    func scroll(_ p: CGPoint, dx: Int32, dy: Int32, mods: CGEventFlags = []) throws {
+    func scroll(_ p: CGPoint, dx: Int32, dy: Int32, mods: CGEventFlags = [], stop: () -> Bool = { false }) throws {
         try check(p); group += 1
         try post(.mouseMoved, p, state: 0, phase: 2); sleep(15)
         var y = dy, x = dx
         while y != 0 || x != 0 {
+            if stop() { throw VMError("cancelled after scrolling \(abs(dy - y) + abs(dx - x)) of \(abs(Int(dy)) + abs(Int(dx))) pixels") }
             let sy = max(-60, min(60, y)), sx = max(-60, min(60, x)); y -= sy; x -= sx
-            guard let e = CGEvent(scrollWheelEvent2Source: src, units: .pixel, wheelCount: 2, wheel1: sy, wheel2: sx, wheel3: 0) else { throw VMError("스크롤 이벤트 생성 실패") }
+            guard let e = CGEvent(scrollWheelEvent2Source: src, units: .pixel, wheelCount: 2, wheel1: sy, wheel2: sx, wheel3: 0) else { throw VMError("macOS could not create the scroll event; try again", ko: "스크롤 이벤트를 만들지 못했습니다") }
             e.location = CGPoint(x: win.frame.minX + p.x, y: win.frame.minY + p.y)
             route(e); Sky.setLoc!(e, p); e.flags = mods
             Sky.postToPid!(win.pid, e); if sy != 0 { onMark?(.scroll(screen(p), up: sy > 0)) }; sleep(16)

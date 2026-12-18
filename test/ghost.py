@@ -13,7 +13,7 @@ try:
     def snap(name,delay):
         def f():
             time.sleep(delay)
-            g=[w for w in ls('vmouse') if w['app']=='vmouse' and w['x']<=t['x']<w['x']+w['width'] and w['y']<=t['y']<w['y']+w['height']]
+            g=[w for w in ls('vmouse') if w['app'].startswith('vmouse') and w['width']>300 and w['x']<=t['x']<w['x']+w['width'] and w['y']<=t['y']<w['y']+w['height']]
             if not g: print(name,'표시 창 없음'); return
             g=g[0]; print(name,subprocess.run(['screencapture','-x','-R',','.join(str(int(v)) for v in (t['x'],t['y'],500,432)),f'out/ghost-{name}.png']).returncode,g['width'],g['height'],'창 원점',g['x'],g['y'],'시험 창',t['x'],t['y'])
         x=threading.Thread(target=f); x.start(); return x
@@ -23,6 +23,6 @@ try:
     x=snap('up',1.0); tool('scroll',window_id=W0,x=250,y=250,dy=9000); x.join()
     for d in (.45,.55,.65):
         x=snap(f'right{int(d*100)}',d); tool('click',window_id=W0,x=400,y=300,button='right'); x.join(); time.sleep(.3)
-    x=snap('idle',.8); x.join(); time.sleep(3.2); print('숨김 확인: 남은 표시 창',len([w for w in ls('vmouse') if w['app']=='vmouse']))
+    x=snap('idle',.8); x.join(); time.sleep(3.2); print('숨김 확인: 남은 표시 창',len([w for w in ls('vmouse') if w['app'].startswith('vmouse') and w['width']>300]))
     print(W.communicate()[0])
 finally: S.stdin.close(); T.kill()

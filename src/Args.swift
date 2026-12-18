@@ -5,8 +5,16 @@ import Cocoa
 enum Args {
     private static let numbers: Set = ["window_id", "element", "from_element", "to_element", "x", "y", "dx", "dy", "count", "limit", "duration_ms", "timeout", "last", "days"]
 
-    static func tidy(_ name: String, _ raw: [String: Any]) throws -> [String: Any] {
+    private static let texts: Set = ["find", "role", "near", "app", "from", "to", "query", "then_read", "name", "expect", "rule", "ask"]
+    /// vmouse 가 저장한 작업을 다시 할 때 속에서 쓰는 값.
+    private static let own: Set = ["site", "patient", "window_id"]
+
+    /// known 은 이 도구가 받는 값의 이름. 모르는 이름을 조용히 넘기면 AI 는 됐다고 믿고, 하려던 것과 다른 일이 벌어진다.
+    static func tidy(_ name: String, _ raw: [String: Any], known: Set<String>? = nil) throws -> [String: Any] {
         var a = raw.filter { !($0.value is NSNull) }
+        if let known = known ?? fields[name], let odd = a.keys.sorted().first(where: { !known.contains($0) && !own.contains($0) }) { throw VMError("\(name) has no argument \"\(odd.prefix(40))\"; it takes \(known.sorted().joined(separator: ", ")); nothing was done") }
+        for k in texts { if let n = a[k] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { a[k] = n.stringValue } else if let v = a[k], !(v is String) { throw VMError("\(k) must be text; nothing was done") } }   // 계산기의 7 을 숫자로 적기도 한다
+        if let r = a["role"] as? String { a["role"] = role(r) }
         for (k, v) in a where numbers.contains(k) { a[k] = try number(k, v) }
         if let v = a["button"] {
             guard let s = (v as? String)?.lowercased(), Button(rawValue: s) != nil else { throw VMError("button must be left, right or middle; nothing was done") }; a["button"] = s
@@ -15,20 +23,42 @@ enum Args {
             guard let l = v as? [String] ?? (v as? String).map({ $0.split { "+, ".contains($0) }.map(String.init) }) else { throw VMError("modifiers must be a list of cmd, shift, alt, ctrl; nothing was done") }
             _ = try flags(l); a["modifiers"] = l
         }
-        if let s = a["replace"] as? String { a["replace"] = s.lowercased() == "true" }
+        for k in ["replace", "gone"] { if let v = a[k] {
+            guard let b = (v as? NSNumber)?.boolValue ?? ["true": true, "yes": true, "1": true, "on": true, "false": false, "no": false, "0": false, "off": false, "": false][(v as? String ?? "?").lowercased()] else { throw VMError("\(k) must be true or false; nothing was done") }; a[k] = b
+        } }
+        if let n = (a["count"] as? NSNumber)?.doubleValue { let top = name == "key" ? 30.0 : 3; guard n >= 1, n <= top, n == n.rounded() else { throw VMError("count must be 1 to \(Int(top)) for \(name)\(name == "click" ? "; to press a button many times, use names with it repeated" : ""); nothing was done") } }
+        if let v = a["region"] { guard let l = v as? [Any], l.count == 4, let n = try? l.map({ try number("region", $0) }) else { throw VMError("region must be [x, y, width, height] in window coordinates") }; a["region"] = n }
+        if let v = a["path"] {
+            guard let l = v as? [[Any]], l.count >= 2, l.allSatisfy({ $0.count == 2 }), let n = try? l.map({ try $0.map { try number("path", $0) } }) else { throw VMError("path must be a list of two or more [x, y] points; nothing was done") }; a["path"] = n
+        }
         if name == "type", let n = a["text"] as? NSNumber { a["text"] = n.stringValue }
         if name == "key", let v = a["key"] {
             guard let s = v as? String ?? (v as? NSNumber)?.stringValue else { throw VMError("key must be text, for example enter or s; nothing was done") }
             let k = try Keys.parse(s, a["modifiers"] as? [String] ?? []); a["key"] = k.key; a["modifiers"] = k.mods
         }
-        if name == "steps", let l = a["steps"] as? [[String: Any]] {
+        if name == "steps", let v = a["steps"] {
+            // 목록을 글자로 적거나 동작 하나를 목록 없이 적기도 한다
+            var got = v; if let s = v as? String, let j = try? JSONSerialization.jsonObject(with: Data(s.utf8)) { got = j }; if let one = got as? [String: Any] { got = [one] }
+            guard var l = got as? [[String: Any]] else { throw VMError("steps must be a list of actions, for example [{\"action\": \"click\", \"find\": \"OK\"}]; nothing was done") }
+            // 앱은 묶음에 하나다. 동작마다 다르게 적은 것을 무시하면 엉뚱한 앱을 누른다
+            let apps = Set(l.compactMap { ($0["app"] as? String)?.lowercased() }); if a["app"] == nil, a["window_id"] == nil, apps.count == 1, l.allSatisfy({ $0["app"] != nil }) { a["app"] = l[0]["app"] }
+            if let odd = l.firstIndex(where: { s in (s["app"] as? String).map { $0.lowercased() != (a["app"] as? String)?.lowercased() } ?? false }) { throw VMError("step \(odd + 1) names another app; one steps call works in one app, given beside steps. Use one call for each app; nothing was done") }
+            for i in l.indices { l[i]["app"] = nil }
             a["steps"] = try l.enumerated().map { i, s in
-                do { let kind = s["action"] as? String ?? "", t = try tidy(kind, s); try need(kind, t); return t }
+                do { let kind = s["action"] as? String ?? "", t = try tidy(kind, s, known: fields["step"]); try need(kind, t); return t }
                 catch { let e = "\(error)".replacingOccurrences(of: "; nothing was done", with: ""); throw VMError("step \(i + 1): \(e); nothing was done") }
             }
         } else { try need(name, a) }
         return a
     }
+    /// 종류를 접근성 이름이나 한국어로 적어도 알아듣는다.
+    static func role(_ s: String) -> String {
+        let k = s.trimmingCharacters(in: .whitespaces), bare = k.hasPrefix("AX") ? String(k.dropFirst(2)) : k
+        return kinds[bare.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "_", with: "").replacingOccurrences(of: "-", with: "")] ?? bare
+    }
+    private static let kinds = ["버튼": "Button", "단추": "Button", "btn": "Button", "링크": "Link", "a": "Link", "hyperlink": "Link", "체크박스": "CheckBox", "체크상자": "CheckBox", "checkbox": "CheckBox", "라디오": "RadioButton", "라디오버튼": "RadioButton", "radio": "RadioButton", "radiobutton": "RadioButton",
+                                "메뉴항목": "MenuItem", "menuitem": "MenuItem", "option": "MenuItem", "메뉴버튼": "MenuButton", "menubutton": "MenuButton", "선택상자": "PopUpButton", "드롭다운": "PopUpButton", "dropdown": "PopUpButton", "select": "PopUpButton", "popupbutton": "PopUpButton", "popup": "PopUpButton",
+                                "콤보박스": "ComboBox", "combobox": "ComboBox", "입력칸": "TextField", "텍스트필드": "TextField", "textfield": "TextField", "textbox": "TextField", "input": "TextField", "textarea": "TextArea", "텍스트영역": "TextArea", "슬라이더": "Slider", "slider": "Slider", "탭": "Tab", "tab": "Tab", "줄": "Row", "row": "Row", "스위치": "Switch", "switch": "Switch", "button": "Button", "link": "Link"]
     /// 숫자를 글자로 적어도 받는다. 터무니없이 큰 수는 정수로 바꾸다가 프로그램이 죽으므로 여기서 거른다.
     private static func number(_ k: String, _ v: Any) throws -> NSNumber {
         let n: NSNumber? = v is String ? Double((v as! String).trimmingCharacters(in: CharacterSet(charactersIn: "[] "))).map { NSNumber(value: $0) } : CFGetTypeID(v as CFTypeRef) == CFBooleanGetTypeID() ? nil : v as? NSNumber
@@ -42,12 +72,11 @@ enum Args {
         switch name {
         case "click": guard spot || has("names") || has("menu") else { throw VMError("click needs element, find, names, menu, or x and y; nothing was done") }
         case "scroll":
-            guard spot else { throw VMError("scroll needs element, find, or x and y; nothing was done") }
             guard [a["dx"], a["dy"]].contains(where: { ($0 as? NSNumber)?.doubleValue ?? 0 != 0 }) else { throw VMError("scroll needs dy or dx; negative dy scrolls down; nothing was done") }
-        case "drag": guard has("path") || (has("from_element") && has("to_element")) else { throw VMError("drag needs from_element and to_element, or path; nothing was done") }
+        case "drag": guard has("path") || ((has("from_element") || has("from")) && (has("to_element") || has("to"))) else { throw VMError("drag needs from and to (names), from_element and to_element, or path; nothing was done") }
         case "type": guard a["text"] is String else { throw VMError("type needs text; nothing was done") }
         case "key": guard has("key") else { throw VMError("key needs key; nothing was done") }
-        case "wait": guard has("text") else { throw VMError("wait needs text; nothing was done") }
+        case "wait": guard has("text") else { throw VMError("wait needs text: what must appear, or with gone what must disappear; nothing was done") }
         default: break
         }
     }

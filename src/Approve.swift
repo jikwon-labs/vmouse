@@ -8,10 +8,13 @@ final class Approver {
     private let lock = NSLock(), sem = DispatchSemaphore(value: 0)
     /// 뜨자마자 우연히 눌린 클릭은 답으로 치지 않는다
     static let settle = 0.5
-    private var answer: Answer?, waiting = false, stopped = false, panel: NSPanel?
+    private var answer: Answer?, waiting = false, stopped = false, shut = false, panel: NSPanel?
 
     /// 새 요청을 시작할 때 지난 취소 표시를 지운다.
-    func reset() { lock.withLock { stopped = false } }
+    func reset() { lock.withLock { stopped = shut } }
+    /// 연결이 끊겼다. 줄 서 있던 요청도 더 하지 않는다.
+    var isClosed: Bool { lock.withLock { shut } }
+    func close() { lock.withLock { shut = true }; cancel() }
     var isCancelled: Bool { lock.withLock { stopped } }
     /// AI 쪽에서 요청을 취소했거나 연결이 끊겼을 때. 뒤늦은 "수락" 으로 동작하지 않게 한다.
     func cancel() { lock.withLock { stopped = true }; finish(.cancelled) }
@@ -26,9 +29,10 @@ final class Approver {
         #endif
     }
     /// pill 은 말풍선의 화면 좌표(왼쪽 위 기준). 답이 올 때까지 기다린다.
-    func ask(beside pill: CGRect, timeout: Double) -> Answer {
+    /// closing 은 버튼을 치우는 그 순간에 함께 부른다. 버튼만 먼저 사라지면 말풍선에 빈자리가 남아 보인다.
+    func ask(beside pill: CGRect, timeout: Double, closing: @escaping () -> Void = {}) -> Answer {
         let dead = lock.withLock { () -> Bool in answer = nil; waiting = true; return stopped }
-        defer { lock.withLock { waiting = false }; DispatchQueue.main.sync { panel?.orderOut(nil); panel = nil } }
+        defer { lock.withLock { waiting = false }; DispatchQueue.main.sync { closing(); panel?.orderOut(nil); panel = nil } }
         if dead { return .cancelled }
         DispatchQueue.main.sync {
             let top = NSScreen.screens.first?.frame.height ?? 0

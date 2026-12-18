@@ -1,0 +1,11 @@
+<!doctype html><meta charset=utf-8><title>extra-page</title><style>body{font:15px sans-serif}button,input,textarea{font-size:15px;margin:3px;padding:4px}section{margin:6px 0}</style>
+<p id=o>기록 -</p>
+<section><form onsubmit="L('제출');return false"><input aria-label="이메일 주소"><input aria-label="상품 검색" type=search><input aria-label="Terminal size"><button>보냄</button></form></section>
+<section><button onclick="L('등록')">등록</button><button onclick="L('결제')" aria-label="담기">결제하기</button><a href="#" onclick="L('링크등록');return false">등록하기</a><button onclick="L('빈칸')">장바구니&nbsp;담기</button><button onclick="L('보통')">보통단추</button><button onclick="L('Delete')">Löschen</button></section>
+<section><input aria-label="비밀번호 확인" size=8><input aria-label="카드번호" size=8><textarea aria-label="메모" rows=2></textarea><input aria-label="한 줄" size=10></section>
+<section><select multiple size=3 aria-label="여럿" id=ms onchange="L('여럿 '+[...ms.selectedOptions].map(x=>x.text))"><option>사과<option>배<option>감</select>
+<button onclick="st.textContent='저장 중';setTimeout(()=>st.textContent='끝남',1200)">느린 저장</button><span id=st>대기</span><input type=file aria-label="파일칸" id=fi onchange="L('파일 '+fi.files[0].name)"></section>
+<section><button draggable=true ondragstart="event.dataTransfer.setData('text','x')">끌것</button><button ondragover="event.preventDefault()" ondrop="event.preventDefault();L('놓임')">놓을곳</button></section>
+<table id=tb></table>
+<script>const L=s=>{o.textContent='기록 '+s}
+for(let i=0;i<2000;i++)tb.insertRow().innerHTML=`<td>${i}<td>상품 ${i}호<td>${i*10}원<td>${i%7}<td><button onclick="L('줄 ${i}')">고치기${i}</button><td><button onclick="L('수정 ${i}')">수정</button>`</script>

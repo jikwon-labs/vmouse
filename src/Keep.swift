@@ -76,7 +76,7 @@ enum Journal {
             return row + (name.map(q) ?? "(\((s["x"] as? NSNumber)?.intValue ?? 0), \((s["y"] as? NSNumber)?.intValue ?? 0))") + " " + how
         case "type": return (name.map { row + q($0) + "에 " } ?? "") + "글자 \((s["text"] as? String)?.count ?? 0)개 입력"
         case "key": return Keys.label(s["key"] as? String ?? "", (try? flags(s["modifiers"] as? [String] ?? [])) ?? []) + (((s["count"] as? NSNumber)?.intValue ?? 1) > 1 ? " \(s["count"]!)번" : "") + " 누르기"
-        case "drag": if let a = el("from_element"), let b = el("to_element") { return q(a) + "에서 " + q(b) + "까지 끌기" }; return "끌기"
+        case "drag": if let a = el("from_element") ?? s["from"] as? String, let b = el("to_element") ?? s["to"] as? String { return q(a) + "에서 " + q(b) + "까지 끌기" }; return "끌기"
         default: return nil
         }
     }
@@ -128,7 +128,7 @@ enum Journal {
 enum Routine {
     /// 이번 세션에서 성공한 동작. block 이 없으면 그대로 다시 할 수 없는 이유를 적는다.
     static var recent: [(block: [String: Any]?, why: String)] = []
-    static let keys: Set = ["action", "find", "near", "names", "role", "menu", "button", "count", "modifiers", "text", "replace", "key", "dx", "dy", "timeout", "ask"]
+    static let keys: Set = ["action", "find", "near", "names", "role", "menu", "button", "count", "modifiers", "text", "replace", "key", "dx", "dy", "timeout", "gone", "ask"]
 
     static func remember(_ name: String, _ a: [String: Any], _ w: Win) -> (block: [String: Any]?, why: String) {
         var steps = name == "steps" ? a["steps"] as? [[String: Any]] ?? [] : [a.merging(["action": name]) { $1 }]

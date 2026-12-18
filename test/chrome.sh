@@ -19,5 +19,5 @@ run drag 50 $((50+T)) 180 $((180+T))
 run click 300 $((198+T))
 run drag 270 $((130+T)) 460 $((150+T))
 run scroll 300 $((400+T)) 0 -400
-./out/focus; ./vmouse shot $W out/page.png; wait $P; cat out/watch-c.log; grep -o 'VM [r][^"]*' out/chrome.log
+./vmouse shot $W out/page.png; wait $P; cat out/watch-c.log; grep -o 'VM [r][^"]*' out/chrome.log
 [ -z "$KEEP" ] && { pkill -f "user-data-dir=$PROF"; sleep 1; rm -r "$PROF"; }

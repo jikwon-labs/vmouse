@@ -129,6 +129,8 @@ final class Ghost {
             return sheets.indices.contains(i) ? sheets[i].label(title, reserve: reserve) : .zero
         }
     }
+    /// 답을 받은 질문 말풍선을 곧바로 이름표로 줄인다. 메인 스레드에서 부른다.
+    func answered() { CATransaction.begin(); CATransaction.setDisableActions(true); sheets.forEach { $0.label("AI") }; CATransaction.commit(); CATransaction.flush() }
     func mark(_ m: Mark) { ui { [self] in
         switch m {
         case .move(let p):
