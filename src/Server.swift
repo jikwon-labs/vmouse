@@ -14,6 +14,7 @@ func shot(_ w: Win, to path: String, part: CGRect? = nil, scale: CGFloat = 1) th
             let cfg = SCStreamConfiguration()
             cfg.width = Int(w.frame.width); cfg.height = Int(w.frame.height)
             if let part { cfg.sourceRect = part; cfg.width = Int(part.width * scale); cfg.height = Int(part.height * scale) }
+            cfg.scalesToFit = true   // 없으면 모니터의 배율보다 크게 찍을 때 그림이 커지지 않고 남는 자리가 검게 비어, 알려 준 배율과 어긋난다
             cfg.showsCursor = false; cfg.ignoreShadowsSingleWindow = true; cfg.includeChildWindows = false
             box.r = .success(try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: sw), configuration: cfg))
         } catch { box.r = .failure(error) }
