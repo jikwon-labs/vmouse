@@ -4,6 +4,7 @@
 #   test/all.sh screen        전부. 창이 뜨고 포커스를 뺏으므로 가상 맥에서 돌린다
 #   test/all.sh screen drop   고른 것만
 cd "$(dirname "$0")/.."; mode=$1; shift; bad=()
+mkdir -p out
 ./build.sh test > out/all-build.log 2>&1 || { echo "실패  빌드 (out/all-build.log)"; exit 1; }
 # 이름, 걸려도 되는 시간(초), 명령. 마지막 판정을 출력하는 시험만 넣는다. run.sh, chrome.sh, mcp.py, ghost.py 는 눈으로 본다
 one(){ local n=$1 s=$2 log=out/all-$1.log t=$SECONDS; shift 2
