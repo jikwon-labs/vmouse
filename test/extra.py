@@ -37,7 +37,7 @@ try:
     ok('진행 알림에 무엇을 묻는지 나온다','Löschen' in str(s.said),s.said)
     ok('이메일 주소 칸의 Enter',s.asks('key',window_id=W,find='이메일 주소',key='enter'),s.last); ok('한 줄 칸의 ⇧Enter',s.asks('key',window_id=W,find='이메일 주소',key='enter',modifiers=['shift']),s.last)
     ok('검색 칸의 Enter 는 그냥',not s.asks('key',window_id=W,find='상품 검색',key='enter'),s.last); ok('여러 줄 칸의 ⇧Enter 는 그냥',not s.asks('key',window_id=W,find='메모',key='enter',modifiers=['shift']),s.last)
-    ok('버튼에 초점을 두고 Space',s.asks('key',window_id=W,find='등록',role='Button',key='space'),s.last); ok('복사 단축키',s.asks('key',window_id=W,find='메모',key='c',modifiers=['cmd']),s.last)
+    ok('버튼에 초점을 두고 Space',s.asks('key',window_id=W,find='등록',role='Button',key='space'),s.last); ok('남이 복사한 것을 붙여 넣기는 묻는다',s.asks('key',window_id=W,find='메모',key='v',modifiers=['cmd']),s.last); ok('복사 단축키는 AI 전용 클립보드라 묻지 않는다',not s.asks('key',window_id=W,find='메모',key='c',modifiers=['cmd']),s.last)
     ok('한 줄 칸에 여러 줄',s.asks('type',window_id=W,find='한 줄',text='가\n나'),s.last); ok('여러 줄 칸에 여러 줄',not s.asks('type',window_id=W,find='메모',text='가\n나',replace='yes') and 'typed' in s.last,s.last)
     for n in ('비밀번호 확인','카드번호'): r=s('type',window_id=W,find=n,text='1234'); ok('입력하지 않는 칸: '+n,'never types there' in r,r)
     r=s('type',window_id=W,find='Terminal size',text='80'); ok('터미널이 아닌 칸','says "80"' in r,r)

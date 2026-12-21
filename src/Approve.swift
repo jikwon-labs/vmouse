@@ -87,6 +87,6 @@ private final class Choice: NSView {
         c.translateBy(x: o.midX - 5, y: o.midY - 5)
         if yes { c.addLines(between: [CGPoint(x: 1.8, y: 5.4), CGPoint(x: 4, y: 7.6), CGPoint(x: 8.3, y: 2.6)]) }
         else { c.addLines(between: [CGPoint(x: 2.2, y: 2.2), CGPoint(x: 7.8, y: 7.8)]); c.move(to: CGPoint(x: 7.8, y: 2.2)); c.addLine(to: CGPoint(x: 2.2, y: 7.8)) }
-        c.setStrokeColor(yes ? blue : white); c.setLineWidth(1.9); c.setLineCap(.round); c.setLineJoin(.round); c.strokePath()
+        c.setStrokeColor(yes ? Agent.color : white); c.setLineWidth(1.9); c.setLineCap(.round); c.setLineJoin(.round); c.strokePath()
     }
 }

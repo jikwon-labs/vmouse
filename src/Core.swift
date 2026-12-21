@@ -149,7 +149,7 @@ func flags(_ mods: [String]) throws -> CGEventFlags {
 /// 다른 AI 가 띄운 vmouse 와 같은 앱을 동시에 조작하지 않게 한다. 앱마다 잠금 파일 하나를 쓰고, 끝날 때 누가 언제 썼는지 적어 둔다.
 final class Turn {
     private let fd: Int32; private(set) var shared = false   // 바로 전에 다른 vmouse 가 이 앱을 썼는지
-    private static let dir: String = {
+    static let dir: String = {
         var b = [CChar](repeating: 0, count: 1024); let n = confstr(_CS_DARWIN_USER_TEMP_DIR, &b, b.count)
         return n > 0 ? String(cString: b) : NSTemporaryDirectory()
     }()
@@ -364,6 +364,7 @@ final class VMouse {
             throw VMError("vmouse has no Accessibility permission. Tell the user to turn on vmouse, or the app that runs it, in System Settings > Privacy & Security > Accessibility (Device Control and Data Access on some macOS versions), then try again", ko: "손쉬운 사용 권한이 필요합니다. 시스템 설정 > 개인정보 보호 및 보안에서 vmouse 나 vmouse 를 실행한 앱을 켜세요")
         }
         win = try window(id)
+        Hover.release(unless: id)   // 다른 창에서 일하면 걸어 둔 호버를 푼다
         guard win.pid != getpid(), win.app != "vmouse" else { throw VMError("this is vmouse's own window; only the user can press its buttons", ko: "vmouse 자신의 창(허락 버튼)은 누를 수 없습니다") }
     }
     private func sleep(_ ms: Double) { usleep(useconds_t(ms * 1000)) }
@@ -381,7 +382,7 @@ final class VMouse {
         route(e)
         Sky.setLoc!(e, p)
         e.flags = mods; if !off, type == b.down || type == b.up { KeyShield.shared.brace() }
-        Sky.postToPid!(win.pid, e)
+        Hover.quiet(win.pid) { Sky.postToPid!(win.pid, e) }
         if !off { onMark?(type == b.down ? .down(b) : type == b.up ? .up : .move(screen)) }
     }
     private func route(_ e: CGEvent) {

@@ -12,7 +12,11 @@ class D: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
 let d = D(), app = NSApplication.shared; app.setActivationPolicy(.accessory)
 let bar = NSMenu(), top = NSMenuItem(), file = NSMenu(title: "File"); bar.addItem(top); top.submenu = file
 let sv = NSMenuItem(title: "Save", action: #selector(D.save), keyEquivalent: "s"); sv.target = d; file.addItem(sv)
-file.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")); app.mainMenu = bar
+file.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+// 복사와 붙여넣기 시험용. 클립보드는 AI 전용으로 써야 한다
+let et = NSMenuItem(), edit = NSMenu(title: "Edit"); bar.addItem(et); et.submenu = edit
+for (t, s, k) in [("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v")] { edit.addItem(NSMenuItem(title: t, action: s, keyEquivalent: k)) }
+app.mainMenu = bar
 let w = NSWindow(contentRect: NSRect(x: 240, y: 240, width: 420, height: 260), styleMask: [.titled], backing: .buffered, defer: false); w.title = "vmouse-fields"
 func field(_ f: NSTextField, _ id: String, _ y: CGFloat) { f.frame = NSRect(x: 20, y: y, width: 380, height: 24); f.identifier = .init(id); f.setAccessibilityLabel(id); f.delegate = d; f.target = d; f.action = #selector(D.enter); (f.cell as! NSTextFieldCell).sendsActionOnEndEditing = false; w.contentView!.addSubview(f) }
 field(NSTextField(), "name", 215); field(NSSecureTextField(), "secret", 180)

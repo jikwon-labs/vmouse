@@ -76,6 +76,7 @@ enum Journal {
             return row + (name.map(q) ?? "(\((s["x"] as? NSNumber)?.intValue ?? 0), \((s["y"] as? NSNumber)?.intValue ?? 0))") + " " + how
         case "type": return (name.map { row + q($0) + "에 " } ?? "") + "글자 \((s["text"] as? String)?.count ?? 0)개 입력"
         case "key": return Keys.label(s["key"] as? String ?? "", (try? flags(s["modifiers"] as? [String] ?? [])) ?? []) + (((s["count"] as? NSNumber)?.intValue ?? 1) > 1 ? " \(s["count"]!)번" : "") + " 누르기"
+        case "move": return row + (name.map(q) ?? "(\((s["x"] as? NSNumber)?.intValue ?? 0), \((s["y"] as? NSNumber)?.intValue ?? 0))") + " 위에 올리기"
         case "drag": if let a = el("from_element") ?? s["from"] as? String, let b = el("to_element") ?? s["to"] as? String { return q(a) + "에서 " + q(b) + "까지 끌기" }; return "끌기"
         default: return nil
         }

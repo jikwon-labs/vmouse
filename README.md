@@ -38,8 +38,14 @@ Use something else if you only need the web (a browser agent is simpler) or can'
 
 Apple Silicon, macOS 14.2 or later. Then try: "use vmouse to add 7 and 8 in Calculator".
 
+## Several agents at once
+
+- Each agent gets its own cursor color and name tag (Claude, Codex, Cursor...). Two sessions of the same agent show as "Claude" and "Claude 2". Set `VMOUSE_NAME` in the MCP entry to pick a name yourself.
+- Each agent has its own clipboard. Copy and paste through vmouse (cmd+c, cmd+x, cmd+v, a Copy or Paste menu item or button) never change your clipboard, and agents don't see each other's. Pasting before the agent copied anything would paste your clipboard, so it asks first.
+
 ## Other things it does
 
+- Hover in background windows: hover menus, tooltips and hover styles show up in Safari pages and native apps while the window stays behind yours. The first hover in a window can take a few seconds (longer for apps that have run for days). Try it from the terminal: `vmouse hover <window> <x> <y>`.
 - Save a task that worked ("save that as invoice download") and replay it without the agent: `vmouse run "invoice download"`.
 - Per-app rules: `vmouse rules Slack ask` (or `look`, `block`, `default`). Making a rule stricter is instant. Loosening one asks you.
 - A log of what it clicked and what you allowed: `vmouse log`, `vmouse log 7 Slack`. Typed text isn't stored, only its length.
@@ -48,9 +54,11 @@ Apple Silicon, macOS 14.2 or later. Then try: "use vmouse to add 7 and 8 in Calc
 
 ## Limits
 
-- No hover. Background apps ignore it.
+- Hover does not work in Chrome or Electron apps (Slack, VS Code...). They check the real pointer.
+- While a hover is held (up to 30 seconds), the app under it ignores your own mouse moves. Switching to that app ends the hover at once.
 - It uses private macOS APIs (SkyLight), so a macOS update can break it.
 - If you and the agent work in the same window, you share the text caret.
+- While an agent copies or pastes, your clipboard is lent to it for a fraction of a second. If you paste in exactly that moment, you may get the agent's text.
 - Apps with almost no accessibility info fall back to screenshots and coordinates, like any other tool.
 - Games that read the mouse hardware directly may not respond (untested).
 

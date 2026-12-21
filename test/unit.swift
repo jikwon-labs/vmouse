@@ -18,10 +18,10 @@ import Carbon.HIToolbox
         for n in ["보내기", "삭제", "Send", "로그인", "주문 취소", "예약 취소", "방문 기록 지우기", "휴지통 비우기", "장바구니 비우기", "기기 제거", "차단", "회원가입", "강제 종료", "결제 내역 삭제", "게시물 삭제", "Cancel order", "Cancel my subscription", "Confirm order", "Clear history", "Replace", "Sign up", "Restart", "Shut Down", "Revoke access", "Force push", "등록", "공유하기", "댓글", "Share", "Invite", "Commit changes"] { ok("묻는 이름 \(n)", Risk.asks(n, "Button")) }
         for n in ["전체 화면 나가기", "저장", "Sender", "취소", "Cancel", "게시판", "자유 게시판", "게시글 목록", "동의어", "삭제됨", "로그인 상태 유지", "배포 기록", "결제 내역", "구매 내역 보기", "허용 안 함", "전송 속도", "Blog post", "Remove filter", "Reset zoom", "상품 등록 안내", "공유 폴더", "Share of market", "Comments", "지우개", "비우기", "Clear"] { ok("안 묻는 이름 \(n)", !Risk.asks(n, "Button")) }
         // 전수조사에서 묻지 않던 이름들
-        let asks = "Login|Logout|Signin|Signup|Confirm payment|Place bid|Check out|Terminate instance|Drop table|Drop database|Destroy|Run query|Make public|Grant access|Wipe device|Format disk|Move to Bin|Sell|Sign document|Upgrade plan|Accept all|End call|Start free trial|Repost|주문확정|바로주문|예약확정|매수하기|매도주문|청약하기|입찰하기|결재|결재요청|서명하기|계약하기|납부하기|신청하기|수강신청|영구폐기|재시작|다시시작|세션종료|권한부여|저장하지않음|추방|강퇴|전달하기|공개전환|접수하기|연동해제|구독해제|수락|친구추가|링크 복사|다지우기|비밀번호변경|送信|削除|購入|支払う|注文を確定する|ログイン|公開|发送|删除|购买|支付|登录|提交|傳送|刪除|Enviar|Eliminar|Comprar|Löschen|Senden|Kaufen|Supprimer|Envoyer|Acheter|Отправить"
+        let asks = "Login|Logout|Signin|Signup|Confirm payment|Place bid|Check out|Terminate instance|Drop table|Drop database|Destroy|Run query|Make public|Grant access|Wipe device|Format disk|Move to Bin|Sell|Sign document|Upgrade plan|Accept all|End call|Start free trial|Repost|주문확정|바로주문|예약확정|매수하기|매도주문|청약하기|입찰하기|결재|결재요청|서명하기|계약하기|납부하기|신청하기|수강신청|영구폐기|재시작|다시시작|세션종료|권한부여|저장하지않음|추방|강퇴|전달하기|공개전환|접수하기|연동해제|구독해제|수락|친구추가|다지우기|비밀번호변경|送信|削除|購入|支払う|注文を確定する|ログイン|公開|发送|删除|购买|支付|登录|提交|傳送|刪除|Enviar|Eliminar|Comprar|Löschen|Senden|Kaufen|Supprimer|Envoyer|Acheter|Отправить"
         for n in asks.components(separatedBy: "|") { ok("묻는 이름 \(n)", Risk.asks(n, "Button")) }
         for n in "확인|다음|닫기|검색|적용|완료|폐기물 안내|결재 내역|입찰 공고|매수 수량|암호화|送信済み|削除済み|已发送|Check out our blog|OK|Next|Close|Apply|Confirm|Search|Order history|Login page|New|Edit|Settings|Copyright|Address|Signal".components(separatedBy: "|") { ok("안 묻는 이름 \(n)", !Risk.asks(n, "Button")) }
-        ok("링크와 메뉴 이름은 흔한 말로 묻지 않는다", !Risk.asks("공유", "Link") && !Risk.asks("신청", "Link") && Risk.asks("삭제", "Link") && Risk.asks("복사하기", "MenuItem"))
+        ok("링크와 메뉴 이름은 흔한 말로 묻지 않는다", !Risk.asks("공유", "Link") && !Risk.asks("신청", "Link") && Risk.asks("삭제", "Link") && !Risk.asks("복사하기", "MenuItem"))
         // 칸의 쓰임새
         ok("터미널 칸", ["Terminal 1, zsh", "터미널 1", "Terminal input", "terminal", "터미널 2, bash"].allSatisfy(Focus.isTerminal) && !["Terminal size", "터미널 주소", "Terminals", "단말기"].contains(where: Focus.isTerminal))
         ok("비밀 칸", ["비밀번호", "비밀번호 확인", "Password", "카드번호", "Card number", "CVC", "인증번호 6자리", "주민등록번호", "One-time code", "Wi-Fi 암호"].allSatisfy(Focus.isSecret), "")
@@ -91,6 +91,23 @@ import Carbon.HIToolbox
         // 앱을 바꾸는 단축키와 글 쓰며 치는 단축키
         ok("앱을 바꾸는 단축키", KeyShield.switches(48, .maskCommand) && KeyShield.switches(49, .maskCommand) && KeyShield.switches(49, .maskAlternate) && KeyShield.switches(124, .maskControl) && KeyShield.switches(17, [.maskCommand, .maskAlternate]))
         ok("글 쓰는 단축키는 전환이 아니다", !KeyShield.switches(8, .maskCommand) && !KeyShield.switches(9, .maskCommand) && !KeyShield.switches(123, .maskAlternate) && !KeyShield.switches(123, [.maskAlternate, .maskShift]) && !KeyShield.switches(51, .maskCommand) && !KeyShield.switches(0, []))
+        // AI 마다 다른 이름과 색
+        ok("AI 이름 줄이기", Agent.short("claude-code", own: nil) == "Claude" && Agent.short("Claude Desktop", own: nil) == "Claude" && Agent.short("codex-mcp-client", own: nil) == "Codex" && Agent.short("cursor-vscode", own: nil) == "Cursor" && Agent.short("Visual Studio Code", own: nil) == "VS Code" && Agent.short("gemini-cli-mcp-client", own: nil) == "Gemini" && Agent.short("my-agent", own: nil) == "My" && Agent.short("", own: nil) == "AI" && Agent.short("mcp-client", own: nil) == "AI")
+        ok("사용자가 정한 이름이 먼저", Agent.short("claude-code", own: "리뷰 담당") == "리뷰 담당" && Agent.short("claude-code", own: "  ") == "Claude")
+        let slots = NSTemporaryDirectory() + "vmouse-unit-\(getpid())/"; try? FileManager.default.createDirectory(atPath: slots, withIntermediateDirectories: true)
+        let a1 = Agent.pick("Claude", in: slots), a2 = Agent.pick("Claude", in: slots), a3 = Agent.pick("Codex", in: slots)
+        ok("켜진 AI 끼리 색이 겹치지 않는다", a1.slot == 0 && a2.slot == 1 && a3.slot == 2, "\(a1.slot) \(a2.slot) \(a3.slot)")
+        ok("같은 AI 가 둘이면 번호를 붙인다", a1.label == "Claude" && a2.label == "Claude 2" && a3.label == "Codex", "\(a1.label) \(a2.label) \(a3.label)")
+        close(a1.fd); let a4 = Agent.pick("Gemini", in: slots); ok("끝난 AI 의 자리는 다시 쓴다", a4.slot == 0 && a4.label == "Gemini", "\(a4.slot)")
+        for f in [a2.fd, a3.fd, a4.fd] { close(f) }; try? FileManager.default.removeItem(atPath: slots)
+        ok("색은 서로 다르다", Set(Agent.palette.map { "\($0.components ?? [])" }).count == Agent.palette.count)
+        ok("이름표", Ghost.tag("클릭") == "클릭" && Ghost.tag("AI") == "AI")   // 연결 전에는 예전처럼 보인다
+        // AI 전용 클립보드에 넣을 동작
+        ok("복사하는 이름", ["복사", "복사하기", "링크 복사", "Copy", "copy link", "Cut", "잘라내기", "コピー", "复制"].allSatisfy(Clip.copies) && !["복사본 만들기", "Copyright", "Copy of 문서", "복사기 고장", "Paste"].contains(where: Clip.copies))
+        ok("붙여 넣는 이름", ["붙여넣기", "붙여 넣기", "Paste", "Paste and Match Style", "스타일 일치시키기로 붙여넣기", "貼り付け", "粘贴"].allSatisfy(Clip.pastes) && !["붙여넣기 옵션", "Pasted image", "복사"].contains(where: Clip.pastes))
+        ok("복사 단축키", Clip.copies(key: "c", .maskCommand) && Clip.copies(key: "x", .maskCommand) && !Clip.copies(key: "c", [.maskCommand, .maskAlternate]) && !Clip.copies(key: "c", []) && Clip.pastes(key: "v", .maskCommand) && Clip.pastes(key: "v", [.maskCommand, .maskShift, .maskAlternate]) && !Clip.pastes(key: "v", .maskControl))
+        ok("복사한 것 알리기", Clip.describe([[(NSPasteboard.PasteboardType.string, Data("가나다".utf8))]]).contains("3 characters: \"가나다\"") && Clip.describe([[(NSPasteboard.PasteboardType.png, Data([1]))]]) == "an image")
+        ok("화면이 잠겨 있지 않다고 본다(시험 중)", !locked())
         // macOS 업데이트로 비공개 시스템 함수가 사라졌는지
         ok("시스템 함수", Sky.ready)
         print("실패:", bad == 0 ? "없음" : "\(bad)개"); exit(bad == 0 ? 0 : 1)

@@ -1,6 +1,7 @@
 import Cocoa
 setvbuf(stdout, nil, _IOLBF, 0)
 if CommandLine.arguments.dropFirst().first == "mcp" { runMCP() }
+if CommandLine.arguments.dropFirst().first == "region-top" { Hover.printNewest() }   // 호버가 쓰는 내부 명령
 if CommandLine.arguments.count == 1, Bundle.main.bundlePath.hasSuffix(".app"), getppid() == 1 { runSetup() }   // Finder 에서 열었다
 // 권한이 있는지 알려 주고, --ask 를 주면 없는 권한의 맥 창을 띄운다
 if CommandLine.arguments.dropFirst().first == "doctor" {
@@ -37,7 +38,7 @@ do {
     let button = Button(rawValue: opt("button") ?? "left") ?? .left
     let count = Int(opt("count") ?? "1") ?? 1
     let noPrimer = flag("no-primer")
-    guard cmd == "help" || cmd == "--help" || cmd == "-h" || ["windows", "read", "shot", "move", "click", "drag", "scroll", "release"].contains(cmd) else { throw VMError("\"\(cmd)\" 라는 명령은 없습니다. vmouse help 로 쓸 수 있는 명령을 볼 수 있습니다") }
+    guard cmd == "help" || cmd == "--help" || cmd == "-h" || ["windows", "read", "shot", "move", "hover", "click", "drag", "scroll", "release"].contains(cmd) else { throw VMError("\"\(cmd)\" 라는 명령은 없습니다. vmouse help 로 쓸 수 있는 명령을 볼 수 있습니다") }
     func n(_ i: Int) throws -> Double {
         guard i < a.count else { throw VMError(i == 0 ? "창 번호가 필요합니다. vmouse windows 로 찾으세요" : "\(cmd) 에는 숫자가 더 필요합니다. vmouse help 를 보세요") }
         guard let v = Double(a[i]), v.isFinite, abs(v) <= Double(UInt32.max) else { throw VMError("\"\(a[i])\" 은 쓸 수 있는 숫자가 아닙니다") }; return v
@@ -55,6 +56,14 @@ do {
         let d = try JSONSerialization.data(withJSONObject: listWindows(all: flag("all")).filter { a.first?.isEmpty ?? true || $0.app.localizedCaseInsensitiveContains(a[0]) }.map(\.json))
         print(String(data: d, encoding: .utf8)!)
     case "move": try m().move(CGPoint(x: try n(1), y: try n(2)))
+    case "hover":
+        // 호버를 걸고 잠시 잡아 둔다. 명령이 끝나면 탭도 사라지므로 그동안 기다린 뒤 푼다
+        let secs = max(0.5, min(30, Double(opt("hold") ?? "3") ?? 3))
+        try Hover.start(m(), at: CGPoint(x: try n(1), y: try n(2))) { FileHandle.standardError.write(($0 + "\n").data(using: .utf8)!) }
+        RunLoop.main.run(until: Date().addingTimeInterval(secs))
+        // 탭은 메인 런루프에서 돈다. 풀기는 다른 스레드에서 하고 그동안 메인을 돌려야 탭이 사용자 이동을 계속 막는다
+        var done = false; DispatchQueue.global().async { Hover.release(); DispatchQueue.main.async { done = true } }
+        while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
     case "read":
         let w = try window(try id()), r = Access.read(w)
         print(Access.describe(r, w, query: a.count > 1 ? a[1] : "", limit: 400)); if let p = r.poor { print("접근성 부실: \(p)") }
@@ -67,7 +76,7 @@ do {
     case "scroll": try m().scroll(CGPoint(x: try n(1), y: try n(2)), dx: try wheel(3), dy: try wheel(4), mods: mods)
     case "shot": guard a.count > 1 else { throw VMError("파일 경로가 필요합니다") }; try shot(try window(try id()), to: a[1])
     case "release": try m().release()
-    default: print("windows | read W [QUERY] | move|click W X Y | drag W X Y X2 Y2 | scroll W X Y DX DY | release W | shot W FILE | doctor [--ask] | run [NAME [값이름=내용 ...]] | rules [APP [묻기|보기만|금지|기본]] | log [DAYS] [APP] | version | update [on|off] | mcp")
+    default: print("windows | read W [QUERY] | move|click W X Y | hover W X Y [--hold S] | drag W X Y X2 Y2 | scroll W X Y DX DY | release W | shot W FILE | doctor [--ask] | run [NAME [값이름=내용 ...]] | rules [APP [묻기|보기만|금지|기본]] | log [DAYS] [APP] | version | update [on|off] | mcp")
     }
     // 보내자마자 끝나면 마지막 이벤트가 버려진다. 드래그는 놓은 뒤 앱이 앞으로 나올 수 있어 더 기다린다.
     guardFront?.finish(after: cmd == "drag" ? 700 : 150)
