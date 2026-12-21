@@ -229,8 +229,12 @@ final class FrontGuard {
             // 사용자와 같은 창이면 이 동작은 지킬 것이 없다. 다만 앞서 연 앱이 아직 켜지는 중이면 그 감시는 이어 간다
             guard home != nil || (old != nil && Self.stillOpening()) else { done.signal(); return }
         }
-        KeyShield.shared.up(self, { [weak self] in self?.astray() ?? false }, { [bell] in bell.signal() })
         alive = true
+        // 감시가 끝난 뒤에는 쥐지 않는다. 끝난 감시는 사용자가 다른 앱을 누른 것을 모르니 모든 글자를 엉뚱한 곳으로 가는 것으로 잘못 보고, 쥔 글자를 풀어 줄 쪽도 없다
+        KeyShield.shared.up(self, { [weak self] in guard let self, self.alive else { return false }; return self.astray() }, { [bell] in bell.signal() }, { [weak self] in
+            // 되돌리기가 늦으면 엉뚱한 앱에 넣느니 사용자가 쓰던 앱에 바로 보낸다. 그 사이 사용자가 옮겨 갔으면 지금 키보드가 있는 곳으로 보낸다
+            if let self, self.alive, self.astray(), let b = self.before { KeyShield.shared.hand(to: b.pid) } else { KeyShield.shared.release() }
+        })
         Thread.detachNewThread { [self] in
             while running {
                 _ = bell.wait(timeout: .now() + .milliseconds(4)); Self.lookHands(); if !look() { alive = false; break }
